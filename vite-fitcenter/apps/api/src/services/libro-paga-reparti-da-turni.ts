@@ -163,10 +163,14 @@ function targetForActivity(activity: string): RepartoTarget | null {
       ancestorAliases: ["piscina"],
     }
   }
-  if (/puliz|manutenz/.test(text) && /piscin|vasca|spogliato/.test(text)) {
+  if (
+    (/puliz|manutenz/.test(text) && /piscin|vasca|spogliato/.test(text)) ||
+    (/inserimento libero/.test(text) && /manutenz|puliz/.test(text) && !/fitness|palestr/.test(text))
+  ) {
     return {
       key: "manutenzione piscina",
       aliases: [
+        "inserimento libero manutenzione",
         "piscina manutenzione pulizia",
         "manutenzione piscina",
         "pulizie piscina",

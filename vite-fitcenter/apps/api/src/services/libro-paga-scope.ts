@@ -86,9 +86,10 @@ function livelloChildrenScoped(
   return out
 }
 
-/** Pulizie/manutenzione della vasca: restano nel perimetro piscina anche se l’albero le mette sotto Pulizie. */
+/** Pulizie/manutenzione vasca (anche «inserimento libero manutenzione»): perimetro piscina. */
 export function isMansionePuliziePiscina(nome: string): boolean {
   const m = normFamiglia(nome)
+  if (/inserimento libero/.test(m) && /manutenz|puliz/.test(m) && !/fitness|palestr|sala/.test(m)) return true
   if (!/puliz|manutenz/.test(m)) return false
   return /piscin|vasca/.test(m)
 }
