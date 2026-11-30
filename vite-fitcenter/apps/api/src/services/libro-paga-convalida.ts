@@ -340,6 +340,46 @@ export function settimaneNelMese(mese: string): { id: string; from: string; to: 
   return out
 }
 
+function normMansioneScope(s: string): string {
+  return String(s ?? "")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+}
+
+/** SUPER / Domenicale sono foglie sorelle, non figlie della cartella «controllo piano vasca». */
+function mansioneNomeAffine(cartella: string, foglia: string): boolean {
+  const a = normMansioneScope(cartella)
+  const b = normMansioneScope(foglia)
+  if (!a || !b || a.length < 10) return false
+  if (a === b) return true
+  if (b.startsWith(`${a} `)) return true
+  if (a.startsWith(`${b} `) && b.length >= 10) return true
+  return false
+}
+
+function nodiAffiniPerNome(
+  livelli: LpagaLivello[],
+  scopeId: string,
+  pool: Iterable<string>
+): Set<string> {
+  const byId = new Map(livelli.map((l) => [l.id, l]))
+  const scope = byId.get(scopeId)
+  if (!scope) return new Set()
+  const dom = dominioLivello(livelli, scopeId)
+  const out = new Set<string>()
+  for (const id of pool) {
+    const l = byId.get(id)
+    if (!l) continue
+    if (!mansioneNomeAffine(scope.nome, l.nome)) continue
+    if (dom && dominioLivello(livelli, id) !== dom) continue
+    out.add(id)
+  }
+  return out
+}
+
 /** Nodi su cui il responsabile può convalidare in blocco (reparti assegnati + raggruppamenti, es. Corsi Fit Terra). */
 export function optionsScopeConvalida(
   livelli: LpagaLivello[],
@@ -375,6 +415,12 @@ export function treePerScopeConvalida(
   if (!id) return viewerTree
   const discendenti = expandScopeTree(livelli, [id], livelloAlberoUnion(livelli, [id]))
   const sub = filtraAlberoPerFamigliaAssegnata(livelli, discendenti, [id])
+  const pool = viewerTree ?? new Set(livelli.map((l) => l.id))
+  const affini = nodiAffiniPerNome(livelli, id, pool)
+  for (const nid of affini) {
+    const extra = expandScopeTree(livelli, [nid], livelloAlberoUnion(livelli, [nid]))
+    for (const x of extra) sub.add(x)
+  }
   if (!viewerTree) return sub
   if (!viewerTree.has(id) && ![...sub].some((x) => viewerTree.has(x))) return new Set()
   const out = new Set<string>()
@@ -382,6 +428,9 @@ export function treePerScopeConvalida(
     if (viewerTree.has(x)) out.add(x)
   }
   if (viewerTree.has(id)) out.add(id)
+  for (const x of affini) {
+    if (viewerTree.has(x)) out.add(x)
+  }
   return out
 }
 
