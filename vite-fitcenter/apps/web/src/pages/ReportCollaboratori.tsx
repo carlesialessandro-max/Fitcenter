@@ -41,6 +41,13 @@ function currentYm(): string {
   }
 }
 
+function origineTitle(origine?: string): string {
+  if (origine === "manuale") return "Modificato a mano (tracciato)"
+  if (origine === "excel") return "Da file Excel già importato"
+  if (origine === "riepilogo") return "Da riepilogo turni / PDF"
+  return "Clicca per modificare"
+}
+
 function CellImporto({
   nominativo,
   mese,
@@ -62,7 +69,7 @@ function CellImporto({
     return (
       <button
         type="button"
-        title={origine === "manuale" ? "Importo modificato a mano (tracciato)" : "Clicca per modificare"}
+        title={origineTitle(origine)}
         disabled={pending}
         onClick={() => {
           setRaw(value ? String(value).replace(".", ",") : "")

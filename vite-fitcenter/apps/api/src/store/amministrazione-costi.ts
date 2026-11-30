@@ -412,9 +412,20 @@ function nowIso(): string {
   return new Date().toISOString()
 }
 
+function origineRank(origine?: string): number {
+  if (origine === "manuale") return 3
+  if (origine === "excel") return 2
+  return 1
+}
+
+function isWholeEuro(n: number): boolean {
+  return Math.abs(n - Math.round(n)) < 0.001
+}
+
 /**
- * Una cifra per persona/mese. Un nuovo import Excel cancella il mese intero, quindi
- * se restano doppioni la modifica a mano è quella vera (l’Excel vecchio non torna).
+ * Una cifra per persona/mese. Non basta “l’ultima data”: i doppioni del parser Excel
+ * (447,52 / 1.025,58) restavano in file e, aprendo la pagina, vincevano di nuovo.
+ * Ordine: modifica a mano, poi Excel, poi riepilogo; a parità gli euro interi; poi la data.
  */
 export function scegliRigaCollaboratoreMese<T extends { totale?: number; origine?: string; updatedAt?: string }>(
   cands: T[]
@@ -422,10 +433,15 @@ export function scegliRigaCollaboratoreMese<T extends { totale?: number; origine
   if (!cands.length) return undefined
   const positivi = cands.filter((c) => (Number(c.totale) || 0) > 0.004)
   const pool = (positivi.length ? positivi : cands).slice()
-  const manuals = pool.filter((c) => c.origine === "manuale")
-  const use = (manuals.length ? manuals : pool).slice()
-  use.sort((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")))
-  return use[0]
+  pool.sort((a, b) => {
+    const orig = origineRank(b.origine) - origineRank(a.origine)
+    if (orig) return orig
+    const whole =
+      Number(isWholeEuro(Number(b.totale) || 0)) - Number(isWholeEuro(Number(a.totale) || 0))
+    if (whole) return whole
+    return String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? ""))
+  })
+  return pool[0]
 }
 
 export function pdfDir(): string {

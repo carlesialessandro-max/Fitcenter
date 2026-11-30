@@ -1005,7 +1005,6 @@ export async function getAmmCollaboratoriReport(req: Request, res: Response) {
   try {
     const now = new Date()
     const anno = Number(req.query.anno) || now.getFullYear()
-    ammCostiStore.collapseCollaboratoriDuplicati()
     const report = await buildAmmCollaboratoriReport(anno)
     res.json({
       ...report,
