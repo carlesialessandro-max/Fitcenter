@@ -1634,7 +1634,9 @@ function ConvalidePortal({
     const roots = rootsFiltroTurniConvalide(respSel, selectedScopeIds, { onlyMine })
     if (roots === null) return data.turni
     if (!roots.length) return onlyMine ? data.turni : []
-    const ids = livelloAlberoUnionUi(data.livelli, roots)
+    const exact =
+      selectedScopeIds.length > 0 && (respSel?.scopes ?? []).some((s) => (s.livelloIds?.length ?? 0) > 0)
+    const ids = exact ? new Set(roots) : livelloAlberoUnionUi(data.livelli, roots)
     return data.turni.filter((t) => ids.has(t.livelloId))
   }, [data.turni, data.livelli, respSel, selectedScopeIds, onlyMine])
   const elencoHint = !respSel

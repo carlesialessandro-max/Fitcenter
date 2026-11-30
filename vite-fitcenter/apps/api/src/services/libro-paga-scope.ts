@@ -234,12 +234,18 @@ export function filtraAlberoPerFamigliaAssegnata(
   tree: Set<string>,
   roots: string[]
 ): Set<string> {
+  const rootSet = new Set(roots.map((x) => x.trim()).filter(Boolean))
+  const keepDept = new Set<string>()
+  for (const r of rootSet) {
+    const l = livelli.find((x) => x.id === r)
+    if (!l || !isRepartoRoot(l)) continue
+    for (const x of livelloSottoAlbero(livelli, r)) keepDept.add(x)
+  }
   const allowed = new Set<string>()
   for (const r of roots) allowed.add(famigliaEffettiva(livelli, r))
   const strette = [...allowed].filter((f) => FAMIGLIE_STRETTE.has(f))
   if (!strette.length) return tree
   const allow = new Set(strette)
-  const rootSet = new Set(roots.map((x) => x.trim()).filter(Boolean))
   const keepDesc = new Set<string>()
   for (const r of rootSet) {
     const l = livelli.find((x) => x.id === r)
@@ -248,7 +254,7 @@ export function filtraAlberoPerFamigliaAssegnata(
   }
   const out = new Set<string>()
   for (const id of tree) {
-    if (rootSet.has(id) || keepDesc.has(id)) {
+    if (rootSet.has(id) || keepDesc.has(id) || keepDept.has(id)) {
       out.add(id)
       continue
     }
@@ -307,24 +313,15 @@ export function anagraficaNelPerimetro(
 }
 
 /**
- * Coordinatore: solo le mansioni/cartelle assegnate + i loro figli.
- * Il reparto radice (es. Piscina) non viene espanso a tutto il dipartimento.
+ * Coordinatore: cartelle assegnate + figli. Se gli è stato dato il reparto radice
+ * (Piscina, Palestra) vede quel dipartimento, come il responsabile.
  */
 export function alberoCoordinatore(
   viewer: Pick<LpagaPersonale, "livelloId" | "livelloIds" | "repartoIds">,
   livelli: LpagaLivello[]
 ): Set<string> {
   const roots = personaleVisibilitaIds(viewer)
-  const out = new Set<string>()
-  for (const id of roots) {
-    const l = livelli.find((x) => x.id === id)
-    if (l && isRepartoRoot(l)) {
-      out.add(id)
-      continue
-    }
-    for (const x of livelloSottoAlbero(livelli, id)) out.add(x)
-  }
-  return unisciMansioniIstruttore(viewer, livelli, filtraAlberoPerFamigliaAssegnata(livelli, out, roots))
+  return unisciMansioniIstruttore(viewer, livelli, alberoDaRootsAssegnati(livelli, roots))
 }
 
 /** Albero mansioni del viewer (responsabile/coordinatore) o del reparto scelto (admin). */

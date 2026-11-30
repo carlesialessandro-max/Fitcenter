@@ -820,6 +820,7 @@ export type ConvalidaScopeRow = {
   nTurni: number
   nConfermati: number
   nDaFare: number
+  livelloIds?: string[]
 }
 
 export type ConvalidaResponsabileRow = {
@@ -1093,10 +1094,19 @@ export function rootsFiltroTurniConvalide(
   opts?: { onlyMine?: boolean }
 ): string[] | null {
   if (!responsabile) return null
-  if (selectedScopeIds.length) return selectedScopeIds
+  const scopes = responsabile.scopes ?? []
+  if (selectedScopeIds.length) {
+    const ids = new Set<string>()
+    for (const s of scopes) {
+      if (!selectedScopeIds.includes(s.id)) continue
+      if (s.livelloIds?.length) for (const id of s.livelloIds) ids.add(id)
+      else ids.add(s.id)
+    }
+    return [...ids]
+  }
   // Responsabile: i turni sono già filtrati dal server sul suo perimetro.
   if (opts?.onlyMine) return null
-  const ids = (responsabile.scopes ?? []).filter((s) => s.nTurni > 0).map((s) => s.id)
+  const ids = scopes.filter((s) => s.nTurni > 0).map((s) => s.id)
   return ids.length ? ids : []
 }
 

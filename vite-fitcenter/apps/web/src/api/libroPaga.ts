@@ -148,6 +148,7 @@ export type LpagaConvalideRiepilogo = {
       nTurni: number
       nConfermati: number
       nDaFare: number
+      livelloIds?: string[]
     }[]
     settimane: LpagaConvalideRiepilogo["settimane"]
   }[]

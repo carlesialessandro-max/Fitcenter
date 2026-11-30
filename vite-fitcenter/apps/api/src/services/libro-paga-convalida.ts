@@ -5,8 +5,9 @@ import { dominioLivello, nominativo } from "../store/libro-paga-db.js"
 import {
   alberoCoordinatore,
   alberoDaRootsAssegnati,
+  expandScopeTree,
   filtraAlberoPerFamigliaAssegnata,
-  livelloSottoAlbero,
+  livelloAlberoUnion,
   personaleVisibilitaIds,
   resolveLivelloTree,
 } from "./libro-paga-scope.js"
@@ -372,7 +373,7 @@ export function treePerScopeConvalida(
 ): Set<string> | undefined {
   const id = scopeId.trim()
   if (!id) return viewerTree
-  const discendenti = livelloSottoAlbero(livelli, id)
+  const discendenti = expandScopeTree(livelli, [id], livelloAlberoUnion(livelli, [id]))
   const sub = filtraAlberoPerFamigliaAssegnata(livelli, discendenti, [id])
   if (!viewerTree) return sub
   if (!viewerTree.has(id) && ![...sub].some((x) => viewerTree.has(x))) return new Set()
@@ -675,20 +676,20 @@ export function buildRiepilogoConvalide(opts: {
   const viewer = opts.viewerId ? opts.personale.find((p) => p.id === opts.viewerId) : undefined
   const soloIo = viewer?.ruolo === "manager" || viewer?.ruolo === "coordinator" ? viewer.id : undefined
   const managers = opts.personale.filter((p) => {
-    if (p.ruolo !== "manager" || p.attivo === false) return false
+    if ((p.ruolo !== "manager" && p.ruolo !== "coordinator") || p.attivo === false) return false
     if (soloIo) return p.id === soloIo
     return true
   })
   const responsabili = managers
     .map((m) => {
       const roots = personaleVisibilitaIds(m)
-      const tree = roots.length ? alberoDaRootsAssegnati(opts.livelli, roots) : new Set<string>()
+      const tree = resolveLivelloTree(m, opts.livelli) ?? new Set<string>()
       const mine = opts.turni.filter((t) => tree.has(t.livelloId))
       const st = statsTurniConvalida(mine, byId)
       const scopes = optionsScopeConvalida(opts.livelli, roots, tree).map((s) => {
         const sub = treePerScopeConvalida(opts.livelli, tree, s.id) ?? new Set<string>()
         const list = opts.turni.filter((t) => sub.has(t.livelloId))
-        return { id: s.id, nome: s.nome, ...statsTurniConvalida(list, byId) }
+        return { id: s.id, nome: s.nome, livelloIds: [...sub], ...statsTurniConvalida(list, byId) }
       })
       const settimane = weeks.map((w) => ({
         ...w,
