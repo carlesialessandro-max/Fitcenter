@@ -86,6 +86,17 @@ function livelloChildrenScoped(
   return out
 }
 
+/** Pulizie/manutenzione della vasca: restano nel perimetro piscina anche se l’albero le mette sotto Pulizie. */
+export function isMansionePuliziePiscina(nome: string): boolean {
+  const m = normFamiglia(nome)
+  if (!/puliz|manutenz/.test(m)) return false
+  return /piscin|vasca/.test(m)
+}
+
+function isPiscinaRepartoRoot(l: LpagaLivello): boolean {
+  return isRepartoRoot(l) && /piscin/.test(normFamiglia(l.nome))
+}
+
 /** Unione sottoalberi + mansioni agganciate saltando padri disattivati (come picker reparti). */
 export function livelloAlberoUnion(livelli: LpagaLivello[], rootIds: string[]): Set<string> {
   const attivi = livelli.filter((l) => l.attivo !== false)
@@ -119,6 +130,16 @@ export function livelloAlberoUnion(livelli: LpagaLivello[], rootIds: string[]): 
       if (repartoRootId(livelli, l.id) !== r) continue
       if (livelloSottoAlbero(livelli, r).has(l.id)) continue
       out.add(l.id)
+    }
+  }
+
+  if (roots.some((id) => {
+    const l = livelli.find((x) => x.id === id)
+    return l ? isPiscinaRepartoRoot(l) : false
+  })) {
+    for (const l of attivi) {
+      if (out.has(l.id) || !isMansionePuliziePiscina(l.nome)) continue
+      for (const x of livelloSottoAlbero(livelli, l.id)) out.add(x)
     }
   }
 

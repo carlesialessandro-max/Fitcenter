@@ -7,6 +7,7 @@ import {
   alberoDaRootsAssegnati,
   expandScopeTree,
   filtraAlberoPerFamigliaAssegnata,
+  isMansionePuliziePiscina,
   livelloAlberoUnion,
   personaleVisibilitaIds,
   resolveLivelloTree,
@@ -349,14 +350,17 @@ function normMansioneScope(s: string): string {
     .trim()
 }
 
-/** SUPER / Domenicale sono foglie sorelle, non figlie della cartella «controllo piano vasca». */
+/** SUPER / Domenicale / «piscina manutenzione pulizia» sono foglie sorelle, non figlie della cartella. */
 function mansioneNomeAffine(cartella: string, foglia: string): boolean {
   const a = normMansioneScope(cartella)
   const b = normMansioneScope(foglia)
-  if (!a || !b || a.length < 10) return false
+  if (!a || !b) return false
   if (a === b) return true
-  if (b.startsWith(`${a} `)) return true
-  if (a.startsWith(`${b} `) && b.length >= 10) return true
+  if (a.length >= 10 && (b.startsWith(`${a} `) || (a.startsWith(`${b} `) && b.length >= 10))) return true
+  const ta = a.split(" ").filter((t) => t.length > 2)
+  const tb = b.split(" ").filter((t) => t.length > 2)
+  if (ta.length >= 2 && ta.every((t) => tb.includes(t))) return true
+  if (tb.length >= 2 && tb.every((t) => ta.includes(t))) return true
   return false
 }
 
@@ -374,7 +378,9 @@ function nodiAffiniPerNome(
     const l = byId.get(id)
     if (!l) continue
     if (!mansioneNomeAffine(scope.nome, l.nome)) continue
-    if (dom && dominioLivello(livelli, id) !== dom) continue
+    const sameDom = !dom || dominioLivello(livelli, id) === dom
+    const puliziePiscina = isMansionePuliziePiscina(scope.nome) && isMansionePuliziePiscina(l.nome)
+    if (!sameDom && !puliziePiscina) continue
     out.add(id)
   }
   return out
@@ -394,13 +400,32 @@ export function optionsScopeConvalida(
     const l = byId.get(id)
     if (!l || seen.has(id)) return
     seen.add(id)
-    const dom = dominioLivello(livelli, id)
+    let dom = dominioLivello(livelli, id)
+    if (isMansionePuliziePiscina(l.nome)) {
+      const piscina = livelli.find((x) => {
+        const p = (x.parentId ?? "").trim()
+        return (!p || p === "0") && /piscin/i.test(x.nome)
+      })
+      if (piscina) dom = piscina.nome
+    }
     opts.push({ id, nome: dom && dom !== l.nome ? `${dom} · ${l.nome}` : l.nome })
   }
   for (const r of roots) add(r)
+  const cartelle: string[] = []
   for (const id of tree) {
     const l = byId.get(id)
     if (!l || l.retribuibile) continue
+    add(id)
+    const pid = (l.parentId ?? "").trim()
+    if (pid && pid !== "0") cartelle.push(id)
+  }
+  const coperte = new Set<string>()
+  for (const fid of cartelle) {
+    for (const x of livelloAlberoUnion(livelli, [fid])) coperte.add(x)
+  }
+  for (const id of tree) {
+    const l = byId.get(id)
+    if (!l?.retribuibile || coperte.has(id)) continue
     add(id)
   }
   return opts.sort((a, b) => a.nome.localeCompare(b.nome, "it"))

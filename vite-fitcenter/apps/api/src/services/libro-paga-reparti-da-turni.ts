@@ -164,7 +164,17 @@ function targetForActivity(activity: string): RepartoTarget | null {
     }
   }
   if (/puliz|manutenz/.test(text) && /piscin|vasca|spogliato/.test(text)) {
-    return { key: "manutenzione piscina", aliases: ["manutenzione piscina", "pulizie piscina", "pulizie"] }
+    return {
+      key: "manutenzione piscina",
+      aliases: [
+        "piscina manutenzione pulizia",
+        "manutenzione piscina",
+        "pulizie piscina",
+        "manutenzione pulizia",
+      ],
+      fallbackAliases: ["piscina"],
+      ancestorAliases: ["piscina"],
+    }
   }
   if (/agonistic|squadra categoria/.test(text)) {
     return {
