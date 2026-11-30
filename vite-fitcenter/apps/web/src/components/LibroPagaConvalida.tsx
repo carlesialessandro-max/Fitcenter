@@ -1130,10 +1130,17 @@ export function LibroPagaTurniConvalidaElenco({
     personaleNome: string
     convalidaStato?: string | null
     convalidaDa?: string | null
+    note?: string | null
   }[]
   title: string
   hint?: string
 }) {
+  const [soloNote, setSoloNote] = useState(false)
+  const nConNote = useMemo(() => turni.filter((t) => String(t.note ?? "").trim()).length, [turni])
+  const visibili = useMemo(
+    () => (soloNote ? turni.filter((t) => String(t.note ?? "").trim()) : turni),
+    [turni, soloNote]
+  )
   return (
     <div className="rounded-2xl border border-zinc-800 bg-zinc-900/30 p-4">
       <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
@@ -1141,7 +1148,22 @@ export function LibroPagaTurniConvalidaElenco({
           <h2 className="text-sm font-medium text-zinc-300">{title}</h2>
           {hint ? <p className="mt-0.5 text-xs text-zinc-500">{hint}</p> : null}
         </div>
-        <p className="text-xs tabular-nums text-zinc-500">{turni.length} turni</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className={
+              soloNote
+                ? "rounded-md bg-amber-500/20 px-3 py-1.5 text-sm text-amber-200"
+                : btnGhost
+            }
+            onClick={() => setSoloNote((v) => !v)}
+            disabled={!nConNote && !soloNote}
+            title="Mostra solo i turni in cui è stata scritta una nota"
+          >
+            {soloNote ? "Mostra tutti" : `Turni con note${nConNote ? ` (${nConNote})` : ""}`}
+          </button>
+          <p className="text-xs tabular-nums text-zinc-500">{visibili.length} turni</p>
+        </div>
       </div>
       <div className="overflow-x-auto">
         <table className="min-w-full text-left text-sm">
@@ -1152,10 +1174,11 @@ export function LibroPagaTurniConvalidaElenco({
               <th className="px-3 py-2">Dipendente</th>
               <th className="px-3 py-2">Convalida</th>
               <th className="px-3 py-2">Da</th>
+              <th className="px-3 py-2">Note</th>
             </tr>
           </thead>
           <tbody>
-            {turni.map((t) => {
+            {visibili.map((t) => {
               const s = t.convalidaStato ?? ""
               const label =
                 s === "ok"
@@ -1167,6 +1190,7 @@ export function LibroPagaTurniConvalidaElenco({
                       : s === "da_verificare"
                         ? "Da verificare"
                         : "Da fare"
+              const nota = String(t.note ?? "").trim()
               return (
                 <tr key={t.id} className="border-t border-zinc-800 text-zinc-200">
                   <td className="px-3 py-2">{fmtDateIt(t.giorno)}</td>
@@ -1174,13 +1198,14 @@ export function LibroPagaTurniConvalidaElenco({
                   <td className="px-3 py-2">{t.personaleNome}</td>
                   <td className="px-3 py-2 text-zinc-300">{label}</td>
                   <td className="px-3 py-2 text-xs text-zinc-500">{t.convalidaDa ?? "—"}</td>
+                  <td className="px-3 py-2 text-xs text-amber-200/90">{nota || "—"}</td>
                 </tr>
               )
             })}
-            {!turni.length && (
+            {!visibili.length && (
               <tr>
-                <td className="px-3 py-6 text-zinc-500" colSpan={5}>
-                  Nessun turno per la selezione.
+                <td className="px-3 py-6 text-zinc-500" colSpan={6}>
+                  {soloNote ? "Nessun turno con note in questa selezione." : "Nessun turno per la selezione."}
                 </td>
               </tr>
             )}
