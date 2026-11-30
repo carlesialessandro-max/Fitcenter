@@ -110,6 +110,14 @@ export type LpagaConvalida = {
   nTurni?: number
   nConfermati?: number
   nDaFare?: number
+  scopes?: {
+    id: string
+    nome: string
+    nTurni: number
+    nConfermati: number
+    nDaFare: number
+    livelloIds?: string[]
+  }[]
 }
 
 export type LpagaConvalideRiepilogo = {

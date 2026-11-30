@@ -1088,6 +1088,14 @@ export function LibroPagaConvalideLista({
   )
 }
 
+export function filtroTurniConvalideUsaLivelliEsatti(
+  responsabile: { scopes?: { livelloIds?: string[] }[] } | undefined,
+  selectedScopeIds: string[]
+): boolean {
+  if (!selectedScopeIds.length || !responsabile?.scopes?.length) return false
+  return responsabile.scopes.some((s) => (s.livelloIds?.length ?? 0) > 0)
+}
+
 export function rootsFiltroTurniConvalide(
   responsabile: ConvalidaResponsabileRow | undefined,
   selectedScopeIds: string[],

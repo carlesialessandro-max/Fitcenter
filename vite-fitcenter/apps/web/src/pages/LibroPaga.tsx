@@ -27,7 +27,7 @@ import { LibroPagaMensilitaTab, LibroPagaPersonaleDettaglio } from "@/components
 import { LibroPagaAssegnazioniCampi, isRuoloConVisibilita, livelloAlberoUnionUi, visibilitaIdsFromPersona } from "@/components/LibroPagaRepartiMulti"
 import { LibroPagaReport } from "@/components/LibroPagaReport"
 import { LibroPagaLivelliTab } from "@/components/LibroPagaLivelli"
-import { LibroPagaConvalidaMesePanel, LibroPagaConvalidaPanel, LibroPagaConvalideLista, LibroPagaMeseBloccoBanner, LibroPagaTurniConvalidaElenco, LibroPagaDelegheForm, rootsFiltroTurniConvalide, useLibroPagaConvalida, useLibroPagaConvalidaMese } from "@/components/LibroPagaConvalida"
+import { LibroPagaConvalidaMesePanel, LibroPagaConvalidaPanel, LibroPagaConvalideLista, LibroPagaMeseBloccoBanner, LibroPagaTurniConvalidaElenco, LibroPagaDelegheForm, filtroTurniConvalideUsaLivelliEsatti, rootsFiltroTurniConvalide, useLibroPagaConvalida, useLibroPagaConvalidaMese } from "@/components/LibroPagaConvalida"
 import { LpagaSearchSelect, MansioneSearchSelect } from "@/components/MansioneSearchSelect"
 import { LibroPagaTurniTotaliReparto } from "@/components/LibroPagaTurniTotaliReparto"
 import { LibroPagaSlot, QualificheCorsiFields, TesserinoTecnicoFields, emptyTesserinoTecnico } from "@/components/LibroPagaSlot"
@@ -1453,8 +1453,7 @@ function ConvalideTab({
     const roots = rootsFiltroTurniConvalide(respSel, selectedScopeIds)
     if (roots === null) return list
     if (!roots.length) return []
-    const exact =
-      selectedScopeIds.length > 0 && (respSel?.scopes ?? []).some((s) => (s.livelloIds?.length ?? 0) > 0)
+    const exact = filtroTurniConvalideUsaLivelliEsatti(respSel, selectedScopeIds)
     const ids = exact ? new Set(roots) : livelloAlberoUnionUi(data.livelli, roots)
     return list.filter((t) => ids.has(t.livelloId))
   }, [data.turni, data.livelli, vista, weekSel, respSel, selectedScopeIds])

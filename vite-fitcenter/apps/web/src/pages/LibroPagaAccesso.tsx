@@ -7,7 +7,7 @@ import { lpagaApi, setLpagaToken, type LpagaMe, type LpagaPortalSnapshot } from 
 import { LibroPagaMensilitaTab, LibroPagaPersonaleDettaglio, GestionaleAnagraficaBlock } from "@/components/LibroPagaMensilita"
 import { LibroPagaReport } from "@/components/LibroPagaReport"
 import { LibroPagaLivelliTab } from "@/components/LibroPagaLivelli"
-import { LibroPagaConvalidaMesePanel, LibroPagaConvalidaPanel, LibroPagaConvalideLista, LibroPagaMeseBloccoBanner, LibroPagaTurniConvalidaElenco, LibroPagaDelegheForm, rootsFiltroTurniConvalide, useLibroPagaConvalida, useLibroPagaConvalidaMese } from "@/components/LibroPagaConvalida"
+import { LibroPagaConvalidaMesePanel, LibroPagaConvalidaPanel, LibroPagaConvalideLista, LibroPagaMeseBloccoBanner, LibroPagaTurniConvalidaElenco, LibroPagaDelegheForm, filtroTurniConvalideUsaLivelliEsatti, rootsFiltroTurniConvalide, useLibroPagaConvalida, useLibroPagaConvalidaMese } from "@/components/LibroPagaConvalida"
 import { LibroPagaAssegnazioniCampi, isRuoloConVisibilita, livelloAlberoUnionUi } from "@/components/LibroPagaRepartiMulti"
 import { LpagaSearchSelect, MansioneSearchSelect } from "@/components/MansioneSearchSelect"
 import { LibroPagaTurniTotaliReparto } from "@/components/LibroPagaTurniTotaliReparto"
@@ -1634,8 +1634,7 @@ function ConvalidePortal({
     const roots = rootsFiltroTurniConvalide(respSel, selectedScopeIds, { onlyMine })
     if (roots === null) return data.turni
     if (!roots.length) return onlyMine ? data.turni : []
-    const exact =
-      selectedScopeIds.length > 0 && (respSel?.scopes ?? []).some((s) => (s.livelloIds?.length ?? 0) > 0)
+    const exact = filtroTurniConvalideUsaLivelliEsatti(respSel, selectedScopeIds)
     const ids = exact ? new Set(roots) : livelloAlberoUnionUi(data.livelli, roots)
     return data.turni.filter((t) => ids.has(t.livelloId))
   }, [data.turni, data.livelli, respSel, selectedScopeIds, onlyMine])
