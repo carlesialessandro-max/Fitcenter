@@ -10,6 +10,7 @@ const TEMPLATE_TITLE = "FitCenter CRM"
 const CHUNK = 50
 const LOCANDINE_DIR = "campagne-locandine"
 const FILE_OK = /^[a-zA-Z0-9_-]+\.(jpe?g|png|webp|gif)$/i
+const LANDING_ID_OK = /^[a-f0-9]{24}$/i
 
 function env(k: string): string | undefined {
   const v = process.env[k]
@@ -93,12 +94,12 @@ function locandineDir(): string {
   return dir
 }
 
-export function saveCampagnaLocandina(input: {
+function persistLocandina(input: {
   buffer: Buffer
   contentType: string
-  filename?: string
+  href?: string
   req?: Request
-}): string {
+}): { id: string; file: string; imageUrl: string; landingUrl: string } {
   const ext =
     input.contentType === "image/png"
       ? ".png"
@@ -108,9 +109,71 @@ export function saveCampagnaLocandina(input: {
           ? ".gif"
           : ".jpg"
   const id = crypto.randomBytes(12).toString("hex")
-  const name = `${id}${ext}`
-  fs.writeFileSync(path.join(locandineDir(), name), input.buffer)
-  return `${publicSiteUrl(input.req)}/api/campagne-locandine/${name}`
+  const file = `${id}${ext}`
+  const dir = locandineDir()
+  fs.writeFileSync(path.join(dir, file), input.buffer)
+  const href = String(input.href ?? "").trim() || null
+  fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify({ file, href }))
+  const base = publicSiteUrl(input.req)
+  return {
+    id,
+    file,
+    imageUrl: `${base}/api/campagne-locandine/${file}`,
+    landingUrl: `${base}/l/${id}`,
+  }
+}
+
+export function saveCampagnaLocandina(input: {
+  buffer: Buffer
+  contentType: string
+  filename?: string
+  href?: string
+  req?: Request
+}): string {
+  return persistLocandina(input).imageUrl
+}
+
+export function saveCampagnaLanding(input: {
+  buffer: Buffer
+  contentType: string
+  filename?: string
+  href?: string
+  req?: Request
+}): { id: string; imageUrl: string; landingUrl: string } {
+  const saved = persistLocandina(input)
+  return { id: saved.id, imageUrl: saved.imageUrl, landingUrl: saved.landingUrl }
+}
+
+export function serveCampagnaLanding(req: Request, res: Response) {
+  const id = String(req.params.id ?? "").trim().toLowerCase()
+  if (!LANDING_ID_OK.test(id)) {
+    res.status(404).json({ message: "Landing non trovata" })
+    return
+  }
+  const abs = path.join(locandineDir(), `${id}.json`)
+  if (!fs.existsSync(abs)) {
+    res.status(404).json({ message: "Landing non trovata" })
+    return
+  }
+  let meta: { file?: string; href?: string | null } = {}
+  try {
+    meta = JSON.parse(fs.readFileSync(abs, "utf8")) as { file?: string; href?: string | null }
+  } catch {
+    res.status(404).json({ message: "Landing non trovata" })
+    return
+  }
+  const file = String(meta.file ?? "").trim()
+  if (!FILE_OK.test(file) || !fs.existsSync(path.join(locandineDir(), file))) {
+    res.status(404).json({ message: "Landing non trovata" })
+    return
+  }
+  const href = String(meta.href ?? "").trim()
+  res.setHeader("Cache-Control", "public, max-age=3600")
+  res.json({
+    id,
+    imageUrl: `${publicSiteUrl(req)}/api/campagne-locandine/${file}`,
+    href: href || null,
+  })
 }
 
 export function serveCampagnaLocandina(req: Request, res: Response) {

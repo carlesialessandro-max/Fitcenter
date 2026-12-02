@@ -11,6 +11,7 @@ import {
   type TipologiaCorsoRinnovo,
 } from "../services/scuola-nuoto-rinnovi.js"
 import { sendSms, isSmsConfigured, isSmsSandboxMode } from "../services/sms.js"
+import { SMS_MAX_CHARS } from "../lib/sms-campagne.js"
 import {
   addSmshostingEmailBlacklist,
   isSmshostingEmailConfigured,
@@ -152,6 +153,9 @@ export async function postScuolaNuotoRinnoviInvia(req: Request, res: Response) {
     }
     const text = String(body.text ?? "").trim()
     if (!text) return res.status(400).json({ message: "Testo messaggio obbligatorio" })
+    if (channel === "sms" && text.length > SMS_MAX_CHARS) {
+      return res.status(400).json({ message: `SMS: massimo ${SMS_MAX_CHARS} caratteri (1 SMS)` })
+    }
     const subject = String(body.subject ?? "").trim().slice(0, 300)
     if (channel === "email" && !subject) {
       return res.status(400).json({ message: "Oggetto email obbligatorio" })

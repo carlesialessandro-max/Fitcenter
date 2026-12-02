@@ -279,10 +279,14 @@ export function ScuolaNuotoRinnovi() {
                 <textarea
                   value={text}
                   onChange={(e) => setText(e.target.value)}
-                  rows={8}
+                  rows={channel === "sms" ? 4 : 8}
+                  maxLength={channel === "sms" ? 160 : 20000}
                   className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100"
                   placeholder="Testo email o SMS…"
                 />
+                {channel === "sms" ? (
+                  <p className="text-[11px] text-zinc-500">{text.length}/160 caratteri · 1 SMS. Oltre SMSHosting ne manda 2 o 3.</p>
+                ) : null}
               </label>
               <label className="flex items-start gap-2 text-sm text-zinc-300">
                 <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} className="mt-1 accent-amber-500" />

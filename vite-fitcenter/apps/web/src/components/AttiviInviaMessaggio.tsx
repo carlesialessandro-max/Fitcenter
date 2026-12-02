@@ -26,6 +26,13 @@ type Props = {
 
 const MAX_DEST = 4000
 const SEND_BATCH = 400
+const SMS_MAX_CHARS = 160
+
+function smsLandingReserve(hasImage: boolean): number {
+  if (!hasImage) return 0
+  const origin = typeof window !== "undefined" ? window.location.origin : "https://crm.h2sport.it"
+  return 1 + `${origin}/l/${"a".repeat(24)}`.length
+}
 
 type Leaf = {
   key: string
@@ -250,8 +257,16 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
     setConfirm(false)
   }, [rowKey])
 
+  const smsReserve = smsLandingReserve(Boolean(imageFile))
+  const smsTextMax = Math.max(1, SMS_MAX_CHARS - smsReserve)
+
+  useEffect(() => {
+    if (channel !== "sms") return
+    setText((prev) => (prev.length > smsTextMax ? prev.slice(0, smsTextMax) : prev))
+  }, [channel, smsTextMax])
+
   async function buildImmagine() {
-    if (channel !== "email" || !imageFile) return undefined
+    if (!imageFile) return undefined
     const dataUrl = await readFileAsDataUrl(imageFile)
     return {
       filename: imageFile.name,
@@ -327,6 +342,8 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
           channel: "sms",
           text: text.trim(),
           testTo: dest,
+          immagine: await buildImmagine(),
+          linkOfferta: linkOfferta.trim() || undefined,
         })
       }
       const dest = testEmail.trim()
@@ -718,8 +735,7 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
                   className="mt-3 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600"
                 />
               )}
-              {channel === "email" ? (
-                <div className="mt-2">
+              <div className="mt-2">
                   <input
                     ref={imageInputRef}
                     type="file"
@@ -729,7 +745,7 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
                   />
                   {imageBusy ? (
                     <div className="rounded-lg border border-dashed border-zinc-600 bg-zinc-950 px-3 py-3 text-sm text-zinc-400">
-                      Ottimizzazione grafica per l&apos;email…
+                      Ottimizzazione grafica…
                     </div>
                   ) : imagePreview && imageFile ? (
                     <div className="flex items-start gap-3 rounded-lg border border-zinc-700 bg-zinc-950 p-2">
@@ -741,7 +757,10 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm text-zinc-100">{imageFile.name}</p>
                         <p className="mt-0.5 text-[11px] text-zinc-500">
-                          {(imageFile.size / 1024).toFixed(0)} KB · nell&apos;email compare sopra il testo
+                          {(imageFile.size / 1024).toFixed(0)} KB ·{" "}
+                          {channel === "sms"
+                            ? "nell’SMS va il link a una landing page"
+                            : "nell'email compare sopra il testo"}
                         </p>
                         {imageHint ? <p className="mt-0.5 text-[11px] text-emerald-400/90">{imageHint}</p> : null}
                         <input
@@ -752,7 +771,9 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
                           className="mt-2 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600"
                         />
                         <p className="mt-1 text-[11px] text-zinc-500">
-                          Sul cellulare, senza link la foto si apre a tutto schermo e non si chiude. Se vuoto usiamo il primo indirizzo nel testo.
+                          {channel === "sms"
+                            ? "Sulla landing: tasto «Vedi l'offerta». Il link nell'SMS conta nei 160 caratteri."
+                            : "Sul cellulare, senza link la foto si apre a tutto schermo e non si chiude. Se vuoto usiamo il primo indirizzo nel testo."}
                         </p>
                         <div className="mt-2 flex flex-wrap gap-3">
                           <button
@@ -780,24 +801,27 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
                     >
                       Allega locandina (JPG, PNG…)
                       <span className="mt-0.5 block text-[11px] text-zinc-600">
-                        La riduciamo in automatico (circa 280 KB) così l&apos;email non è pesante.
+                        {channel === "sms"
+                          ? "L’SMS non può contenere la foto: creiamo una landing e inseriamo il link (1 SMS da 160 caratteri)."
+                          : "La riduciamo in automatico (circa 280 KB) così l'email non è pesante."}
                       </span>
                     </button>
                   )}
                   {imageErr ? <p className="mt-1 text-xs text-red-400">{imageErr}</p> : null}
                 </div>
-              ) : null}
               <textarea
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 placeholder={channel === "sms" ? "Testo SMS…" : "Testo email…"}
                 rows={channel === "sms" ? 4 : 6}
-                maxLength={channel === "sms" ? 1000 : 20000}
+                maxLength={channel === "sms" ? smsTextMax : 20000}
                 className="mt-2 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600"
               />
               <p className="mt-1 text-[11px] text-zinc-500">
                 {channel === "sms"
-                  ? `${text.length}/1000 caratteri · SMSHosting (un SMS per cellulare; non compare in «Campagne»)`
+                  ? `${text.length}/${smsTextMax} caratteri testo · ${SMS_MAX_CHARS} totali = 1 SMS${
+                      imageFile ? ` (il link landing occupa ${smsReserve} caratteri)` : ""
+                    }. Oltre SMSHosting ne manda 2 o 3.`
                   : "Le email partono da SMSHosting, a pacchetti di 50, senza importare i contatti. In fondo c’è copyright e Annulla iscrizione. Il click va in blacklist FitCenter e SMSHosting (Log invii)."}
               </p>
             </div>
@@ -807,7 +831,7 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
                 <p className="text-xs font-medium uppercase tracking-wide text-zinc-400">Invio di prova</p>
                 <p className="mt-0.5 text-[11px] text-zinc-500">
                   {channel === "sms"
-                    ? "Stesso testo, solo al tuo cellulare. Gli abbonati non ricevono nulla."
+                    ? "Stesso testo e landing locandina, solo al tuo cellulare. Gli abbonati non ricevono nulla."
                     : "Stesso oggetto, testo e locandina, solo al tuo indirizzo. Gli abbonati non ricevono nulla."}
                 </p>
                 <div className="mt-2 flex flex-col gap-2 sm:flex-row">

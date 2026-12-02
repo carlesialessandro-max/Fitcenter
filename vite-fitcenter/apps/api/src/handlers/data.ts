@@ -33,9 +33,11 @@ import type {
 import {
   addSmshostingEmailBlacklist,
   isSmshostingEmailConfigured,
+  saveCampagnaLanding,
   saveCampagnaLocandina,
   sendCampagnaEmails,
 } from "../services/smshosting-email.js"
+import { composeSmsText, SMS_MAX_CHARS } from "../lib/sms-campagne.js"
 import { sendSms, isSmsConfigured, isSmsSandboxMode } from "../services/sms.js"
 import { attiviInviiStore, type AttiviInvioRecipient } from "../store/attivi-invii.js"
 import { mailBlacklistStore } from "../store/mail-blacklist.js"
@@ -2161,8 +2163,10 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
     }
     const text = String(body.text ?? "").trim()
     if (!text) return res.status(400).json({ message: "Testo messaggio obbligatorio" })
-    if (channel === "sms" && text.length > 1000) {
-      return res.status(400).json({ message: "SMS: massimo 1000 caratteri" })
+    if (channel === "sms" && text.length > SMS_MAX_CHARS) {
+      return res.status(400).json({
+        message: `SMS: massimo ${SMS_MAX_CHARS} caratteri (1 SMS). Con locandina il link alla landing conta nel totale.`,
+      })
     }
     if (channel === "email" && text.length > 20_000) {
       return res.status(400).json({ message: "Email: testo troppo lungo" })
@@ -2171,7 +2175,7 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
     if (channel === "email" && !subject) {
       return res.status(400).json({ message: "Oggetto email obbligatorio" })
     }
-    const parsedImage = channel === "email" ? parseAttiviImmagine(body.immagine) : null
+    const parsedImage = parseAttiviImmagine(body.immagine)
     if (parsedImage && "error" in parsedImage) {
       return res.status(400).json({ message: parsedImage.error })
     }
@@ -2183,14 +2187,32 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
         message: "SMSHosting non configurato (SMSHOSTING_USER / SMSHOSTING_PASSWORD). Le campagne email non usano più la casella H2Sport.",
       })
     }
-    const locandinaUrl = locandina
-      ? saveCampagnaLocandina({
-          buffer: locandina.buffer,
-          contentType: locandina.contentType,
-          filename: locandina.filename,
-          req,
-        })
-      : undefined
+    const landing =
+      channel === "sms" && locandina
+        ? saveCampagnaLanding({
+            buffer: locandina.buffer,
+            contentType: locandina.contentType,
+            filename: locandina.filename,
+            href: linkOfferta,
+            req,
+          })
+        : null
+    const locandinaUrl =
+      channel === "email" && locandina
+        ? saveCampagnaLocandina({
+            buffer: locandina.buffer,
+            contentType: locandina.contentType,
+            filename: locandina.filename,
+            href: linkOfferta,
+            req,
+          })
+        : landing?.imageUrl
+    const smsText = channel === "sms" ? composeSmsText(text, landing?.landingUrl) : text
+    if (channel === "sms" && smsText.length > SMS_MAX_CHARS) {
+      return res.status(400).json({
+        message: `SMS troppo lungo (${smsText.length} caratteri con il link landing). Massimo ${SMS_MAX_CHARS} per 1 SMS: accorcia il testo.`,
+      })
+    }
     const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     if (testTo) {
       const actorTest = getScopedUser(req)
@@ -2206,8 +2228,8 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
             user: userTest,
             channel,
             subject: channel === "email" ? subject : "",
-            text,
-            imageName: channel === "email" ? locandina?.filename : undefined,
+            text: channel === "sms" ? smsText : text,
+            imageName: locandina?.filename,
             segmento: "prova",
             destinatari: 1,
             sent: opts.sent ? 1 : 0,
@@ -2236,7 +2258,7 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
         if (isSmsSandboxMode()) {
           return res.status(503).json({ message: "SMS in sandbox: disattiva SMSHOSTING_SANDBOX per invii reali" })
         }
-        const out = await sendSms({ to: testTo, text })
+        const out = await sendSms({ to: testTo, text: smsText })
         const err = out.sent ? [] : [out.detail ?? "SMS non inviato"]
         logProva({ sent: out.sent, dest: out.e164 ?? testTo, errors: err })
         if (!out.sent) {
@@ -2487,7 +2509,7 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
       const parallel = 6
       for (let i = 0; i < phones.length; i += parallel) {
         const part = phones.slice(i, i + parallel)
-        const outs = await Promise.all(part.map((p) => sendSms({ to: p.raw, text })))
+        const outs = await Promise.all(part.map((p) => sendSms({ to: p.raw, text: smsText })))
         for (let j = 0; j < outs.length; j++) {
           const o = outs[j]!
           const pack = part[j]!
@@ -2519,7 +2541,7 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
         user: userLabel,
         channel,
         subject: channel === "email" ? subject : "",
-        text,
+        text: channel === "sms" ? smsText : text,
         imageName: locandina?.filename,
         segmento: String(body.segmento ?? "").trim() || undefined,
         piani: piani.length ? piani : undefined,

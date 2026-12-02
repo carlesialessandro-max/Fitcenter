@@ -31,7 +31,7 @@ import { whatsappRouter } from "./routes/whatsapp.js"
 import { whatsappWebhookReceive, whatsappWebhookVerify } from "./handlers/whatsapp.js"
 import { startStaffAnagraficaSync } from "./services/libro-paga-hr.js"
 import { postMailUnsubscribePublic } from "./handlers/mailBlacklist.js"
-import { serveCampagnaLocandina } from "./services/smshosting-email.js"
+import { serveCampagnaLanding, serveCampagnaLocandina } from "./services/smshosting-email.js"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PORT = process.env.PORT ?? 3001
@@ -149,6 +149,7 @@ app.get("/api/health", (_req, res) => {
 })
 app.post("/api/mail-unsubscribe", mailUnsubLimiter, postMailUnsubscribePublic)
 app.get("/api/campagne-locandine/:file", serveCampagnaLocandina)
+app.get("/api/campagne-landing/:id", serveCampagnaLanding)
 
 // Servi il frontend (build in apps/web/dist) se la cartella esiste
 const publicDir = findPublicDir()

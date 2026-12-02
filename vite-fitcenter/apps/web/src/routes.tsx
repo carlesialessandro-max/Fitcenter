@@ -47,6 +47,7 @@ import { AdminMenu } from "@/pages/AdminMenu"
 import { AmministrazioneCosti } from "@/pages/AmministrazioneCosti"
 import { MieFeriePage } from "@/pages/DipendentiFerie"
 import { Disiscrizione } from "@/pages/Disiscrizione"
+import { OffertaLanding } from "@/pages/OffertaLanding"
 
 function DashboardOrRedirect() {
   const { leadFilter, role, user } = useAuth()
@@ -89,6 +90,10 @@ export const router = createBrowserRouter([
   {
     path: "/disiscrizione",
     element: <Disiscrizione />,
+  },
+  {
+    path: "/l/:id",
+    element: <OffertaLanding />,
   },
   {
     path: "/lpaga",
