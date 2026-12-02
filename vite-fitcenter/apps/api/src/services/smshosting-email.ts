@@ -37,6 +37,56 @@ export function isSmshostingEmailConfigured(): boolean {
   return smshostingCredentials() !== null
 }
 
+export function describeSmshostingEmailError(
+  status: number,
+  json: Record<string, unknown> | null,
+  body: string,
+): string {
+  const code = String(json?.errorMsg ?? json?.error ?? json?.message ?? "").toUpperCase()
+  const raw = `${code} ${body}`.toUpperCase()
+  if (
+    status === 401 ||
+    code.includes("BAD_CREDENTIALS") ||
+    raw.includes("401") ||
+    raw.includes("UNAUTHORIZED")
+  ) {
+    return "SMSHosting ha rifiutato le API Email (401). In cloud.smshosting.it apri Sviluppatori → Gestione API REST: controlla AUTH_KEY e AUTH_SECRET e verifica che le API Email siano abilitate (oltre agli SMS)."
+  }
+  const msg = String(json?.errorMsg ?? json?.message ?? body ?? "").trim()
+  if (msg) return msg.slice(0, 280)
+  return `SMSHosting email HTTP ${status}`
+}
+
+type EmailProbe = { ok: boolean; status: number; detail: string; at: number }
+let emailProbeCache: EmailProbe | null = null
+
+/** Le API SMS possono funzionare anche se le API Email non sono abilitate. */
+export async function probeSmshostingEmailApi(): Promise<EmailProbe> {
+  if (emailProbeCache && Date.now() - emailProbeCache.at < 60_000) return emailProbeCache
+  if (!isSmshostingEmailConfigured()) {
+    const miss: EmailProbe = {
+      ok: false,
+      status: 0,
+      detail: "SMSHosting non configurato (SMSHOSTING_USER / SMSHOSTING_PASSWORD)",
+      at: Date.now(),
+    }
+    emailProbeCache = miss
+    return miss
+  }
+  const listed = await smshForm("/email/template/list", "GET", { offset: "0", limit: "1" })
+  const detail = describeSmshostingEmailError(listed.status, listed.json, listed.body)
+  const apiUp = listed.ok || listed.status === 404
+  const probe: EmailProbe = {
+    ok: apiUp,
+    status: listed.status,
+    detail: apiUp ? "ok" : detail,
+    at: Date.now(),
+  }
+  console.log("[EMAIL][SMSHOSTING-PROBE]", probe.ok, probe.status, listed.ok ? "ok" : detail.slice(0, 160))
+  emailProbeCache = probe
+  return probe
+}
+
 function locandineDir(): string {
   const dir = path.join(getDataDir(), LOCANDINE_DIR)
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
@@ -211,10 +261,8 @@ export async function sendCampagnaEmails(input: {
 
     const out = await smshForm("/email/send", "POST", params)
     if (!out.ok) {
-      const msg =
-        String(out.json?.errorMsg ?? out.json?.message ?? out.body ?? "").trim().slice(0, 280) ||
-        `http_${out.status}`
-      console.log("[EMAIL][SMSHOSTING-ERROR]", out.status, msg)
+      const msg = describeSmshostingEmailError(out.status, out.json, out.body)
+      console.log("[EMAIL][SMSHOSTING-ERROR]", out.status, msg.slice(0, 200), out.body.slice(0, 180))
       if (errors.length < 8) errors.push(msg)
       for (const e of chunk) results.set(e, { sent: false, nota: msg })
     } else {

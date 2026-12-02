@@ -351,7 +351,7 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
         )
         if (!res.ok) setTestMsg(`Prova SMS non consegnata: ${(res.errors ?? []).join("; ") || "errore SMS"}`)
       } else {
-        setTestMsg(`Prova inviata a ${testEmail.trim()}. Controlla la casella (anche spam). Gli abbonati non hanno ricevuto nulla.`)
+        setTestMsg(`Prova inviata a ${testEmail.trim()} via SMSHosting. Controlla la casella (anche spam). Gli abbonati non hanno ricevuto nulla.`)
         if (!res.ok) setTestMsg(`Prova non consegnata: ${(res.errors ?? []).join("; ") || "errore email"}`)
       }
       void queryClient.invalidateQueries({ queryKey: ["abbonamenti-attivi-invii"] })

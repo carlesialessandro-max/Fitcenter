@@ -10,12 +10,10 @@ import {
   ymdDataFine,
   type TipologiaCorsoRinnovo,
 } from "../services/scuola-nuoto-rinnovi.js"
-import { sendMail, isSmtpConfigured } from "../services/mailer.js"
 import { sendSms, isSmsConfigured, isSmsSandboxMode } from "../services/sms.js"
 import { isSmshostingEmailConfigured, sendCampagnaEmails } from "../services/smshosting-email.js"
 import { campagneMailBody } from "../lib/mail-campagne.js"
 import { attiviInviiStore, type AttiviInvioRecipient } from "../store/attivi-invii.js"
-import { classifySmtpDest } from "../lib/mail-bounce.js"
 import { mailBlacklistStore } from "../store/mail-blacklist.js"
 export type RinnovoCorsoRow = {
   clienteId: string
@@ -154,10 +152,9 @@ export async function postScuolaNuotoRinnoviInvia(req: Request, res: Response) {
     if (channel === "email" && !subject) {
       return res.status(400).json({ message: "Oggetto email obbligatorio" })
     }
-    const viaSmshEmail = channel === "email" && isSmshostingEmailConfigured()
-    if (channel === "email" && !viaSmshEmail && !isSmtpConfigured()) {
+    if (channel === "email" && !isSmshostingEmailConfigured()) {
       return res.status(503).json({
-        message: "Email non configurata: serve SMSHosting (piano Premium) oppure SMTP",
+        message: "SMSHosting non configurato. Le campagne email non usano più la casella H2Sport.",
       })
     }
     if (channel === "sms") {
@@ -195,11 +192,6 @@ export async function postScuolaNuotoRinnoviInvia(req: Request, res: Response) {
     const errors: string[] = []
     const recipients: AttiviInvioRecipient[] = []
     const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    const normAddr = (s: string) => {
-      const t = s.trim().toLowerCase()
-      const m = t.match(/<([^>]+)>/)
-      return (m?.[1] ?? t).trim()
-    }
     const mark = (r: ContattoInvio, esito: AttiviInvioRecipient["esito"], dest: string | null, nota?: string) => {
       recipients.push({ clienteId: r.clienteId, nome: r.nome, dest, esito, nota })
       if (esito === "sent") sent++
@@ -227,38 +219,20 @@ export async function postScuolaNuotoRinnoviInvia(req: Request, res: Response) {
       }
       const emails = Array.from(byEmail.keys())
       if (!emails.length) return res.status(400).json({ message: "Nessuna email valida" })
-      if (viaSmshEmail) {
-        const campaign = campagneMailBody(req, text, false)
-        const out = await sendCampagnaEmails({
-          emails,
-          subject,
-          html: campaign.html,
-          text: campaign.text,
-        })
-        for (const det of out.errors) {
-          if (errors.length < 8) errors.push(det)
-        }
-        for (const em of emails) {
-          const row = out.results.get(em) ?? { sent: false, nota: "esito mancante" }
-          for (const r of byEmail.get(em) ?? []) {
-            mark(r, row.sent ? "sent" : "failed", r.email, row.nota)
-          }
-        }
-      } else {
-        const chunkSize = 40
-        for (let i = 0; i < emails.length; i += chunkSize) {
-          const chunk = emails.slice(i, i + chunkSize)
-          const to = chunk[0]!
-          const bcc = chunk.length > 1 ? chunk.slice(1).join(", ") : undefined
-          const out = await sendMail({ to, bcc, subject, text })
-          for (const em of chunk) {
-            const cls = classifySmtpDest(em, out, normAddr)
-            if (cls.blacklist) autoBlacklist.add(normAddr(em))
-            for (const r of byEmail.get(em) ?? []) {
-              mark(r, cls.esito, r.email, cls.nota)
-            }
-          }
-          if (i + chunkSize < emails.length) await sleepMs(120)
+      const campaign = campagneMailBody(req, text, false)
+      const out = await sendCampagnaEmails({
+        emails,
+        subject,
+        html: campaign.html,
+        text: campaign.text,
+      })
+      for (const det of out.errors) {
+        if (errors.length < 8) errors.push(det)
+      }
+      for (const em of emails) {
+        const row = out.results.get(em) ?? { sent: false, nota: "esito mancante" }
+        for (const r of byEmail.get(em) ?? []) {
+          mark(r, row.sent ? "sent" : "failed", r.email, row.nota)
         }
       }
     } else {

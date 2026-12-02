@@ -30,7 +30,6 @@ import type {
   DettaglioConsulente,
   DettaglioMeseResponse,
 } from "../types/gestionale.js"
-import { sendMail, isSmtpConfigured } from "../services/mailer.js"
 import {
   isSmshostingEmailConfigured,
   saveCampagnaLocandina,
@@ -39,8 +38,7 @@ import {
 import { sendSms, isSmsConfigured, isSmsSandboxMode } from "../services/sms.js"
 import { attiviInviiStore, type AttiviInvioRecipient } from "../store/attivi-invii.js"
 import { mailBlacklistStore } from "../store/mail-blacklist.js"
-import { ATTIVI_IMAGE_CID, campagneMailBody } from "../lib/mail-campagne.js"
-import { classifySmtpDest } from "../lib/mail-bounce.js"
+import { campagneMailBody } from "../lib/mail-campagne.js"
 import { markRinnovato } from "../lib/mark-rinnovato.js"
 import { inferSessoDaNome } from "../services/lp-istruttore-sesso.js"
 
@@ -2178,22 +2176,20 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
     }
     const locandina = parsedImage && "buffer" in parsedImage ? parsedImage : null
     const linkOfferta = String(body.linkOfferta ?? "").trim() || undefined
-    const viaSmshEmail = channel === "email" && isSmshostingEmailConfigured()
 
-    if (channel === "email" && !viaSmshEmail && !isSmtpConfigured()) {
+    if (channel === "email" && !isSmshostingEmailConfigured()) {
       return res.status(503).json({
-        message: "Email non configurata: serve SMSHosting (piano Premium) oppure SMTP_HOST / SMTP_USER / SMTP_PASS",
+        message: "SMSHosting non configurato (SMSHOSTING_USER / SMSHOSTING_PASSWORD). Le campagne email non usano più la casella H2Sport.",
       })
     }
-    const locandinaUrl =
-      locandina && viaSmshEmail
-        ? saveCampagnaLocandina({
-            buffer: locandina.buffer,
-            contentType: locandina.contentType,
-            filename: locandina.filename,
-            req,
-          })
-        : undefined
+    const locandinaUrl = locandina
+      ? saveCampagnaLocandina({
+          buffer: locandina.buffer,
+          contentType: locandina.contentType,
+          filename: locandina.filename,
+          req,
+        })
+      : undefined
     const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     if (testTo) {
       const actorTest = getScopedUser(req)
@@ -2278,38 +2274,18 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
         return res.status(400).json({ message: "Email di prova non valida" })
       }
       const campaign = campagneMailBody(req, text, Boolean(locandina), linkOfferta, locandinaUrl)
-      const out = viaSmshEmail
-        ? await sendCampagnaEmails({
-            emails: [testTo],
-            subject,
-            html: campaign.html,
-            text: campaign.text,
-          }).then((r) => {
-            const row = r.results.get(testTo.toLowerCase())
-            return {
-              sent: Boolean(row?.sent),
-              detail: row?.nota ?? r.errors[0],
-            }
-          })
-        : await sendMail({
-            to: testTo,
-            subject,
-            text: campaign.text,
-            html: campaign.html,
-            headers: campaign.headers,
-            ...(locandina
-              ? {
-                  attachments: [
-                    {
-                      filename: locandina.filename,
-                      content: locandina.buffer,
-                      contentType: locandina.contentType,
-                      cid: ATTIVI_IMAGE_CID,
-                    },
-                  ],
-                }
-              : {}),
-          })
+      const out = await sendCampagnaEmails({
+        emails: [testTo],
+        subject,
+        html: campaign.html,
+        text: campaign.text,
+      }).then((r) => {
+        const row = r.results.get(testTo.toLowerCase())
+        return {
+          sent: Boolean(row?.sent),
+          detail: row?.nota ?? r.errors[0],
+        }
+      })
       logProva({
         sent: out.sent,
         dest: testTo,
@@ -2393,11 +2369,6 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
     let skipped = 0
     const errors: string[] = []
     const recipients: AttiviInvioRecipient[] = []
-    const normAddr = (s: string) => {
-      const t = s.trim().toLowerCase()
-      const m = t.match(/<([^>]+)>/)
-      return (m?.[1] ?? t).trim()
-    }
 
     const actor = getScopedUser(req)
     const userLabel = String(actor.username ?? actor.nome ?? "").trim() || "admin"
@@ -2471,59 +2442,19 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
         return res.status(400).json({ message: "Nessuna email valida nei destinatari selezionati" })
       }
       const campaign = campagneMailBody(req, text, Boolean(locandina), linkOfferta, locandinaUrl)
-      if (viaSmshEmail) {
-        const out = await sendCampagnaEmails({
-          emails,
-          subject,
-          html: campaign.html,
-          text: campaign.text,
-        })
-        for (const det of out.errors) {
-          if (errors.length < 8) errors.push(det)
-        }
-        for (const em of emails) {
-          const row = out.results.get(em) ?? { sent: false, nota: "esito mancante" }
-          for (const r of byEmail.get(em) ?? []) {
-            mark(r, row.sent ? "sent" : "failed", r.email, row.nota)
-          }
-        }
-      } else {
-        const chunkSize = 40
-        for (let i = 0; i < emails.length; i += chunkSize) {
-          const chunk = emails.slice(i, i + chunkSize)
-          const to = chunk[0]!
-          const bcc = chunk.length > 1 ? chunk.slice(1).join(", ") : undefined
-          const out = await sendMail({
-            to,
-            bcc,
-            subject,
-            text: campaign.text,
-            html: campaign.html,
-            headers: campaign.headers,
-            ...(locandina
-              ? {
-                  attachments: [
-                    {
-                      filename: locandina.filename,
-                      content: locandina.buffer,
-                      contentType: locandina.contentType,
-                      cid: ATTIVI_IMAGE_CID,
-                    },
-                  ],
-                }
-              : {}),
-          })
-          if (out.detail && errors.length < 8 && (!out.sent || (out.rejected?.length ?? 0) > 0)) {
-            errors.push(out.detail)
-          }
-          for (const em of chunk) {
-            const cls = classifySmtpDest(em, out, normAddr)
-            if (cls.blacklist) autoBlacklist.add(normAddr(em))
-            for (const r of byEmail.get(em) ?? []) {
-              mark(r, cls.esito, r.email, cls.nota)
-            }
-          }
-          if (i + chunkSize < emails.length) await sleepMs(120)
+      const out = await sendCampagnaEmails({
+        emails,
+        subject,
+        html: campaign.html,
+        text: campaign.text,
+      })
+      for (const det of out.errors) {
+        if (errors.length < 8) errors.push(det)
+      }
+      for (const em of emails) {
+        const row = out.results.get(em) ?? { sent: false, nota: "esito mancante" }
+        for (const r of byEmail.get(em) ?? []) {
+          mark(r, row.sent ? "sent" : "failed", r.email, row.nota)
         }
       }
     } else {
