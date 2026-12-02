@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { dataApi } from "@/api/data"
+import { formatItPhoneE164 } from "@/lib/phone"
 import type { AttiviContatto, AttiviProdotto } from "@/types/gestionale"
 
 type SegmentoFiltro = "tutti" | "adulti" | "bambini"
@@ -52,6 +53,7 @@ function prodottiDi(c: AttiviContatto): AttiviProdotto[] {
 const IMAGE_MAX_BYTES = 8 * 1024 * 1024
 const IMAGE_OK = /^image\/(jpeg|jpg|png|webp|gif)$/i
 const TEST_EMAIL_KEY = "fitcenter-attivi-test-email"
+const TEST_SMS_KEY = "fitcenter-attivi-test-sms"
 const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -117,6 +119,13 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
   const [testEmail, setTestEmail] = useState(() => {
     try {
       return localStorage.getItem(TEST_EMAIL_KEY) ?? ""
+    } catch {
+      return ""
+    }
+  })
+  const [testSms, setTestSms] = useState(() => {
+    try {
+      return localStorage.getItem(TEST_SMS_KEY) ?? ""
     } catch {
       return ""
     }
@@ -303,6 +312,19 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
 
   const testM = useMutation({
     mutationFn: async () => {
+      if (channel === "sms") {
+        const dest = testSms.trim()
+        try {
+          localStorage.setItem(TEST_SMS_KEY, dest)
+        } catch {
+          // ignore
+        }
+        return dataApi.postAbbonamentiAttiviInvia({
+          channel: "sms",
+          text: text.trim(),
+          testTo: dest,
+        })
+      }
       const dest = testEmail.trim()
       try {
         localStorage.setItem(TEST_EMAIL_KEY, dest)
@@ -318,8 +340,15 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
       })
     },
     onSuccess: (res) => {
-      setTestMsg(`Prova inviata a ${testEmail.trim()}. Controlla la casella (anche spam). Gli abbonati non hanno ricevuto nulla.`)
-      if (!res.ok) setTestMsg(`Prova non consegnata: ${(res.errors ?? []).join("; ") || "errore SMTP"}`)
+      if (channel === "sms") {
+        setTestMsg(
+          `Prova SMS inviata a ${testSms.trim()}. Controlla il telefono. Gli abbonati non hanno ricevuto nulla.`,
+        )
+        if (!res.ok) setTestMsg(`Prova SMS non consegnata: ${(res.errors ?? []).join("; ") || "errore SMS"}`)
+      } else {
+        setTestMsg(`Prova inviata a ${testEmail.trim()}. Controlla la casella (anche spam). Gli abbonati non hanno ricevuto nulla.`)
+        if (!res.ok) setTestMsg(`Prova non consegnata: ${(res.errors ?? []).join("; ") || "errore SMTP"}`)
+      }
       void queryClient.invalidateQueries({ queryKey: ["abbonamenti-attivi-invii"] })
     },
   })
@@ -375,13 +404,12 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
     !testM.isPending
 
   const canTest =
-    channel === "email" &&
     text.trim().length > 0 &&
-    subject.trim().length > 0 &&
-    EMAIL_OK.test(testEmail.trim()) &&
-    !imageErr &&
     !testM.isPending &&
-    !sendM.isPending
+    !sendM.isPending &&
+    (channel === "sms"
+      ? Boolean(formatItPhoneE164(testSms.trim()))
+      : subject.trim().length > 0 && EMAIL_OK.test(testEmail.trim()) && !imageErr)
 
   const conEmail = rows.filter((r) => r.email).length
   const conTel = rows.filter((r) => r.telefono).length
@@ -632,7 +660,11 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
               <div className="mt-4 flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => setChannel("email")}
+                  onClick={() => {
+                    setChannel("email")
+                    setTestMsg(null)
+                    testM.reset()
+                  }}
                   className={`rounded-lg px-3 py-1.5 text-sm ${
                     channel === "email" ? "bg-emerald-600 text-white" : "bg-zinc-800 text-zinc-300"
                   }`}
@@ -641,7 +673,11 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
                 </button>
                 <button
                   type="button"
-                  onClick={() => setChannel("sms")}
+                  onClick={() => {
+                    setChannel("sms")
+                    setTestMsg(null)
+                    testM.reset()
+                  }}
                   className={`rounded-lg px-3 py-1.5 text-sm ${
                     channel === "sms" ? "bg-sky-600 text-white" : "bg-zinc-800 text-zinc-300"
                   }`}
@@ -730,13 +766,27 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
             </div>
 
             <div className="border-t border-zinc-800 px-4 py-3">
-              {channel === "email" ? (
-                <div className="mb-3 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
-                  <p className="text-xs font-medium uppercase tracking-wide text-zinc-400">Invio di prova</p>
-                  <p className="mt-0.5 text-[11px] text-zinc-500">
-                    Stesso oggetto, testo e locandina, solo al tuo indirizzo. Gli abbonati non ricevono nulla.
-                  </p>
-                  <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+              <div className="mb-3 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
+                <p className="text-xs font-medium uppercase tracking-wide text-zinc-400">Invio di prova</p>
+                <p className="mt-0.5 text-[11px] text-zinc-500">
+                  {channel === "sms"
+                    ? "Stesso testo, solo al tuo cellulare. Gli abbonati non ricevono nulla."
+                    : "Stesso oggetto, testo e locandina, solo al tuo indirizzo. Gli abbonati non ricevono nulla."}
+                </p>
+                <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                  {channel === "sms" ? (
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      value={testSms}
+                      onChange={(e) => {
+                        setTestSms(e.target.value)
+                        setTestMsg(null)
+                      }}
+                      placeholder="3471234567"
+                      className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600"
+                    />
+                  ) : (
                     <input
                       type="email"
                       value={testEmail}
@@ -747,21 +797,25 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
                       placeholder="tua@email.it"
                       className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600"
                     />
-                    <button
-                      type="button"
-                      disabled={!canTest}
-                      onClick={() => testM.mutate()}
-                      className="rounded-lg border border-emerald-700 bg-emerald-950 px-3 py-2 text-sm font-medium text-emerald-200 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      {testM.isPending ? "Invio prova…" : "Invia prova"}
-                    </button>
-                  </div>
-                  {testM.isError ? (
-                    <p className="mt-2 text-xs text-red-400">{(testM.error as Error).message}</p>
-                  ) : null}
-                  {testMsg ? <p className="mt-2 text-xs text-emerald-400">{testMsg}</p> : null}
+                  )}
+                  <button
+                    type="button"
+                    disabled={!canTest}
+                    onClick={() => testM.mutate()}
+                    className={`rounded-lg border px-3 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40 ${
+                      channel === "sms"
+                        ? "border-sky-700 bg-sky-950 text-sky-200"
+                        : "border-emerald-700 bg-emerald-950 text-emerald-200"
+                    }`}
+                  >
+                    {testM.isPending ? "Invio prova…" : "Invia prova"}
+                  </button>
                 </div>
-              ) : null}
+                {testM.isError ? (
+                  <p className="mt-2 text-xs text-red-400">{(testM.error as Error).message}</p>
+                ) : null}
+                {testMsg ? <p className="mt-2 text-xs text-emerald-400">{testMsg}</p> : null}
+              </div>
               <label className="flex items-start gap-2 text-sm text-zinc-300">
                 <input
                   type="checkbox"

@@ -2176,8 +2176,83 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
     }
     const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     if (testTo) {
+      const actorTest = getScopedUser(req)
+      const userTest = String(actorTest.username ?? actorTest.nome ?? "").trim() || "admin"
+      const logProva = (opts: {
+        sent: boolean
+        dest: string
+        errors: string[]
+        detail?: string
+      }) => {
+        try {
+          attiviInviiStore.append({
+            user: userTest,
+            channel,
+            subject: channel === "email" ? subject : "",
+            text,
+            imageName: channel === "email" ? locandina?.filename : undefined,
+            segmento: "prova",
+            destinatari: 1,
+            sent: opts.sent ? 1 : 0,
+            failed: opts.sent ? 0 : 1,
+            skipped: 0,
+            errors: opts.errors,
+            recipients: [
+              {
+                clienteId: "prova",
+                nome: "Invio di prova",
+                dest: opts.dest,
+                esito: opts.sent ? "sent" : "failed",
+                nota: "Prova: non inviato agli abbonati",
+              },
+            ],
+          })
+        } catch (e) {
+          console.error("[ATTIVI-MSG] log prova non salvato:", (e as Error)?.message ?? e)
+        }
+      }
+
+      if (channel === "sms") {
+        if (!isSmsConfigured()) {
+          return res.status(503).json({ message: "SMSHosting non configurato (SMS_PROVIDER=smshosting e credenziali)" })
+        }
+        if (isSmsSandboxMode()) {
+          return res.status(503).json({ message: "SMS in sandbox: disattiva SMSHOSTING_SANDBOX per invii reali" })
+        }
+        const out = await sendSms({ to: testTo, text })
+        const err = out.sent ? [] : [out.detail ?? "SMS non inviato"]
+        logProva({ sent: out.sent, dest: out.e164 ?? testTo, errors: err })
+        if (!out.sent) {
+          const msg =
+            out.detail === "numero_non_valido"
+              ? "Cellulare di prova non valido (es. 3471234567)"
+              : out.detail ?? "Invio di prova SMS non riuscito"
+          return res.status(502).json({
+            message: msg,
+            ok: false,
+            channel: "sms",
+            destinatari: 1,
+            sent: 0,
+            failed: 1,
+            skipped: 0,
+            errors: err,
+            test: true,
+          })
+        }
+        return res.json({
+          ok: true,
+          channel: "sms",
+          destinatari: 1,
+          sent: 1,
+          failed: 0,
+          skipped: 0,
+          errors: [] as string[],
+          test: true,
+        })
+      }
+
       if (channel !== "email") {
-        return res.status(400).json({ message: "L'invio di prova è solo via email" })
+        return res.status(400).json({ message: "Invio di prova: channel deve essere email oppure sms" })
       }
       if (!emailOk.test(testTo)) {
         return res.status(400).json({ message: "Email di prova non valida" })
@@ -2202,34 +2277,11 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
             }
           : {}),
       })
-      const actorTest = getScopedUser(req)
-      const userTest = String(actorTest.username ?? actorTest.nome ?? "").trim() || "admin"
-      try {
-        attiviInviiStore.append({
-          user: userTest,
-          channel: "email",
-          subject,
-          text,
-          imageName: locandina?.filename,
-          segmento: "prova",
-          destinatari: 1,
-          sent: out.sent ? 1 : 0,
-          failed: out.sent ? 0 : 1,
-          skipped: 0,
-          errors: out.sent ? [] : [out.detail ?? "SMTP non ha accettato l'invio"],
-          recipients: [
-            {
-              clienteId: "prova",
-              nome: "Invio di prova",
-              dest: testTo,
-              esito: out.sent ? "sent" : "failed",
-              nota: "Prova: non inviato agli abbonati",
-            },
-          ],
-        })
-      } catch (e) {
-        console.error("[ATTIVI-MSG] log prova non salvato:", (e as Error)?.message ?? e)
-      }
+      logProva({
+        sent: out.sent,
+        dest: testTo,
+        errors: out.sent ? [] : [out.detail ?? "SMTP non ha accettato l'invio"],
+      })
       if (!out.sent) {
         return res.status(502).json({
           message: out.detail ?? "Invio di prova non riuscito",
