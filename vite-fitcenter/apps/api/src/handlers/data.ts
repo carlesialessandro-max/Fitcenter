@@ -41,7 +41,7 @@ import { composeSmsText, SMS_MAX_CHARS } from "../lib/sms-campagne.js"
 import { sendSms, isSmsConfigured, isSmsSandboxMode } from "../services/sms.js"
 import { attiviInviiStore, type AttiviInvioRecipient } from "../store/attivi-invii.js"
 import { mailBlacklistStore } from "../store/mail-blacklist.js"
-import { campagneMailBody } from "../lib/mail-campagne.js"
+import { campagneMailBody, firstHttpUrl } from "../lib/mail-campagne.js"
 import { markRinnovato } from "../lib/mark-rinnovato.js"
 import { inferSessoDaNome } from "../services/lp-istruttore-sesso.js"
 
@@ -2180,7 +2180,8 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
       return res.status(400).json({ message: parsedImage.error })
     }
     const locandina = parsedImage && "buffer" in parsedImage ? parsedImage : null
-    const linkOfferta = String(body.linkOfferta ?? "").trim() || undefined
+    const linkOfferta =
+      String(body.linkOfferta ?? "").trim() || firstHttpUrl(text) || undefined
 
     if (channel === "email" && !isSmshostingEmailConfigured()) {
       return res.status(503).json({

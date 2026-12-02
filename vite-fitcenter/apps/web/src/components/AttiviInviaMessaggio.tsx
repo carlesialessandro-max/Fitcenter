@@ -772,7 +772,7 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
                         />
                         <p className="mt-1 text-[11px] text-zinc-500">
                           {channel === "sms"
-                            ? "Sulla landing: tasto «Vedi l'offerta». Il link nell'SMS conta nei 160 caratteri."
+                            ? "Nel testo SMS non mettere altri link: parte solo la landing. h2sport.it/natale va qui, sul tasto della pagina."
                             : "Sul cellulare, senza link la foto si apre a tutto schermo e non si chiude. Se vuoto usiamo il primo indirizzo nel testo."}
                         </p>
                         <div className="mt-2 flex flex-wrap gap-3">
@@ -812,7 +812,13 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
               <textarea
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                placeholder={channel === "sms" ? "Testo SMS…" : "Testo email…"}
+                placeholder={
+                  channel === "sms"
+                    ? imageFile
+                      ? "Testo SMS… (niente link: la locandina ha già la landing)"
+                      : "Testo SMS…"
+                    : "Testo email…"
+                }
                 rows={channel === "sms" ? 4 : 6}
                 maxLength={channel === "sms" ? smsTextMax : 20000}
                 className="mt-2 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600"
