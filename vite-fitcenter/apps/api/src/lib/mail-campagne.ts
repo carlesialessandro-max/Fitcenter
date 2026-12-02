@@ -33,6 +33,33 @@ function escapeHtml(s: string): string {
     .replace(/"/g, "&quot;")
 }
 
+/** Prima URL http(s) nel testo: sul cellulare la locandina senza link apre un popup foto da cui non si esce. */
+export function firstHttpUrl(text: string): string | null {
+  const m = String(text ?? "").match(/https?:\/\/[^\s<>"']+/i)
+  if (!m) return null
+  return m[0].replace(/[).,;]+$/g, "")
+}
+
+function safeHttpUrl(raw: string | null | undefined): string | null {
+  const s = String(raw ?? "").trim()
+  if (!s) return null
+  try {
+    const u = new URL(s)
+    if (u.protocol !== "http:" && u.protocol !== "https:") return null
+    return u.toString()
+  } catch {
+    return firstHttpUrl(s)
+  }
+}
+
+function linkifyEscapedText(escaped: string): string {
+  return escaped.replace(/https?:\/\/[^\s<]+/gi, (url) => {
+    const trailing = url.match(/[).,;]+$/)?.[0] ?? ""
+    const href = trailing ? url.slice(0, -trailing.length) : url
+    return `<a href="${href}" target="_blank" rel="noopener noreferrer" style="color:#0b5cab;word-break:break-all;">${href}</a>${trailing}`
+  })
+}
+
 export function campagneFooterText(unsubUrl: string, privacyUrl: string): string {
   return [
     "Copyright © 2023 Aqua Sport SSD a.r.l. P.IVA 01850030477. Tutti i diritti riservati.",
@@ -66,20 +93,30 @@ function campagneFooterHtml(unsubUrl: string, privacyUrl: string): string {
 </div>`
 }
 
-export function attiviEmailHtml(text: string, withImage: boolean, unsubUrl: string, privacyUrl: string): string {
-  const body = escapeHtml(text).replace(/\r\n|\r|\n/g, "<br>")
+export function attiviEmailHtml(
+  text: string,
+  withImage: boolean,
+  unsubUrl: string,
+  privacyUrl: string,
+  imageHref?: string | null,
+): string {
+  const body = linkifyEscapedText(escapeHtml(text)).replace(/\r\n|\r|\n/g, "<br>")
+  const href = safeHttpUrl(imageHref) ?? firstHttpUrl(text)
+  const imgTag = `<img src="cid:${ATTIVI_IMAGE_CID}" alt="Locandina" width="560" style="max-width:100%;width:100%;height:auto;border:0;display:block;border-radius:8px;" />`
   const img = withImage
-    ? `<p style="margin:0 0 20px;"><img src="cid:${ATTIVI_IMAGE_CID}" alt="Locandina" style="max-width:560px;width:100%;height:auto;border-radius:8px;" /></p>`
+    ? href
+      ? `<p style="margin:0 0 20px;"><a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" style="display:block;text-decoration:none;">${imgTag}</a></p>`
+      : `<p style="margin:0 0 20px;">${imgTag}</p>`
     : ""
   return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#111;">${img}${body}${campagneFooterHtml(unsubUrl, privacyUrl)}</div>`
 }
 
-export function campagneMailBody(req: Request, text: string, withImage: boolean) {
+export function campagneMailBody(req: Request, text: string, withImage: boolean, imageHref?: string | null) {
   const unsubUrl = campagneUnsubUrl(req)
   const privacyUrl = campagnePrivacyUrl(req)
   return {
     text: `${text.trim()}\n\n${campagneFooterText(unsubUrl, privacyUrl)}`,
-    html: attiviEmailHtml(text, withImage, unsubUrl, privacyUrl),
+    html: attiviEmailHtml(text, withImage, unsubUrl, privacyUrl, imageHref),
     headers: {
       "List-Unsubscribe": `<mailto:${CAMPAGNE_FROM}?subject=Annulla%20iscrizione>, <${unsubUrl}>`,
     } as Record<string, string>,

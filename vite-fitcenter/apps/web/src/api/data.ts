@@ -157,6 +157,7 @@ export const dataApi = {
     confirm?: true
     consulente?: string
     immagine?: { filename: string; contentType: string; dataBase64: string }
+    linkOfferta?: string
     testTo?: string
   }) => api.post<AbbAttiviInviaResponse>("/data/abbonamenti-attivi-invia", body),
   getAbbonamentiAttiviInvii: (limit = 40) =>

@@ -115,6 +115,7 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
   const [imageErr, setImageErr] = useState<string | null>(null)
   const [imageHint, setImageHint] = useState<string | null>(null)
   const [imageBusy, setImageBusy] = useState(false)
+  const [linkOfferta, setLinkOfferta] = useState("")
   const imageInputRef = useRef<HTMLInputElement>(null)
   const [confirm, setConfirm] = useState(false)
   const [resultMsg, setResultMsg] = useState<string | null>(null)
@@ -284,6 +285,7 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
         text: text.trim(),
         confirm: true as const,
         immagine,
+        linkOfferta: linkOfferta.trim() || undefined,
       }
       let sent = 0
       let failed = 0
@@ -339,6 +341,7 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
         text: text.trim(),
         testTo: dest,
         immagine: await buildImmagine(),
+        linkOfferta: linkOfferta.trim() || undefined,
       })
     },
     onSuccess: (res) => {
@@ -741,6 +744,16 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
                           {(imageFile.size / 1024).toFixed(0)} KB · nell&apos;email compare sopra il testo
                         </p>
                         {imageHint ? <p className="mt-0.5 text-[11px] text-emerald-400/90">{imageHint}</p> : null}
+                        <input
+                          type="url"
+                          value={linkOfferta}
+                          onChange={(e) => setLinkOfferta(e.target.value)}
+                          placeholder="Link al clic (es. https://h2sport.it/natale)"
+                          className="mt-2 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600"
+                        />
+                        <p className="mt-1 text-[11px] text-zinc-500">
+                          Sul cellulare, senza link la foto si apre a tutto schermo e non si chiude. Se vuoto usiamo il primo indirizzo nel testo.
+                        </p>
                         <div className="mt-2 flex flex-wrap gap-3">
                           <button
                             type="button"

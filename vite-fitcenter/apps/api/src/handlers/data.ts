@@ -2142,6 +2142,8 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
       gruppi?: string[] | string
       q?: string
       immagine?: { filename?: string; contentType?: string; dataBase64?: string }
+      /** URL al clic sulla locandina (sul cellulare evita il popup foto). */
+      linkOfferta?: string
       /** Se valorizzato: invia solo a questo indirizzo, nessuno degli abbonati. */
       testTo?: string
     }
@@ -2170,6 +2172,7 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
       return res.status(400).json({ message: parsedImage.error })
     }
     const locandina = parsedImage && "buffer" in parsedImage ? parsedImage : null
+    const linkOfferta = String(body.linkOfferta ?? "").trim() || undefined
 
     if (channel === "email" && !isSmtpConfigured()) {
       return res.status(503).json({ message: "SMTP non configurato (SMTP_HOST / SMTP_USER / SMTP_PASS)" })
@@ -2257,7 +2260,7 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
       if (!emailOk.test(testTo)) {
         return res.status(400).json({ message: "Email di prova non valida" })
       }
-      const campaign = campagneMailBody(req, text, Boolean(locandina))
+      const campaign = campagneMailBody(req, text, Boolean(locandina), linkOfferta)
       const out = await sendMail({
         to: testTo,
         subject,
@@ -2437,7 +2440,7 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
         }
         return res.status(400).json({ message: "Nessuna email valida nei destinatari selezionati" })
       }
-      const campaign = campagneMailBody(req, text, Boolean(locandina))
+      const campaign = campagneMailBody(req, text, Boolean(locandina), linkOfferta)
       const chunkSize = 40
       for (let i = 0; i < emails.length; i += chunkSize) {
         const chunk = emails.slice(i, i + chunkSize)
