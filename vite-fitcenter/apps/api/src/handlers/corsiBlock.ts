@@ -85,6 +85,79 @@ function pickFirstCol(colsLower: Set<string>, candidates: string[]): string | nu
   return null
 }
 
+/** Con 1–2 iscritti si blocca di solito: cancelliamo quelle iscrizioni così i clienti possono prenotare un altro corso. Con 3+ non si toccano. */
+const MAX_PRENOTAZIONI_DA_RIMUOVERE_SU_BLOCCO = 2
+
+function rowsAffectedOf(r: { rowsAffected?: number[] } | null | undefined): number {
+  const a = r?.rowsAffected
+  if (!Array.isArray(a) || a.length === 0) return 0
+  return Number(a[a.length - 1] ?? 0) || 0
+}
+
+async function rimuoviPrenotazioniPocheSuBlocco(opts: {
+  pool: sql.ConnectionPool
+  piQ: string
+  colIdLez: string
+  colIdPren: string
+  colIdUtente: string | null
+  colDataInizio: string
+  colDataFine: string
+  idLez: number
+  idPren: number
+  giorno: string
+  oraInizio: string
+  oraFine: string
+}): Promise<number> {
+  const { pool, piQ, colIdLez, colIdPren, colIdUtente, colDataInizio, colDataFine, idLez, idPren, giorno, oraInizio, oraFine } =
+    opts
+  if (!colIdUtente) return 0
+
+  const slotParts = (includePren: boolean) => {
+    const parts = [
+      `[${colIdLez}] = @idLez`,
+      `CAST([${colDataInizio}] AS date) = CAST(@giorno AS date)`,
+      `LEFT(CONVERT(varchar(8), [${colDataInizio}], 108), 5) = @oi`,
+      `LEFT(CONVERT(varchar(8), [${colDataFine}], 108), 5) = @of`,
+      `[${colIdUtente}] IS NOT NULL`,
+    ]
+    if (includePren) parts.splice(1, 0, `[${colIdPren}] = @idPren`)
+    return parts
+  }
+
+  const countWhere = async (includePren: boolean): Promise<{ n: number; where: string[] }> => {
+    const where = slotParts(includePren)
+    const req = pool
+      .request()
+      .input("idLez", sql.Int, idLez)
+      .input("giorno", sql.Date, giorno)
+      .input("oi", sql.VarChar(5), oraInizio)
+      .input("of", sql.VarChar(5), oraFine)
+    if (includePren) req.input("idPren", sql.Int, idPren)
+    const rr = await req.query(`SELECT COUNT(1) AS c FROM ${piQ} WHERE ${where.join(" AND ")};`)
+    const n = Number((rr.recordset?.[0] as { c?: number } | undefined)?.c ?? 0) || 0
+    return { n, where }
+  }
+
+  let { n, where } = await countWhere(true)
+  if (n === 0) {
+    const relaxed = await countWhere(false)
+    n = relaxed.n
+    where = relaxed.where
+  }
+  if (n < 1 || n > MAX_PRENOTAZIONI_DA_RIMUOVERE_SU_BLOCCO) return 0
+
+  const delReq = pool
+    .request()
+    .input("idLez", sql.Int, idLez)
+    .input("idPren", sql.Int, idPren)
+    .input("giorno", sql.Date, giorno)
+    .input("oi", sql.VarChar(5), oraInizio)
+    .input("of", sql.VarChar(5), oraFine)
+  const dr = await delReq.query(`DELETE FROM ${piQ} WHERE ${where.join(" AND ")};`)
+  const deleted = rowsAffectedOf(dr)
+  return deleted > 0 ? deleted : n
+}
+
 export async function postBloccaCorso(req: Request, res: Response) {
   const u = getScopedUser(req)
   if (u.role !== "admin" && u.role !== "corsi") return res.status(403).json({ message: "Permessi insufficienti" })
@@ -309,6 +382,26 @@ export async function postBloccaCorso(req: Request, res: Response) {
     const dtEndIt = `${giornoIt} ${oraFine}:00`
 
     if (blocked) {
+      let prenotazioniRimosse = 0
+      try {
+        prenotazioniRimosse = await rimuoviPrenotazioniPocheSuBlocco({
+          pool: p,
+          piQ,
+          colIdLez,
+          colIdPren,
+          colIdUtente,
+          colDataInizio,
+          colDataFine,
+          idLez: idCorso,
+          idPren: idPrenotazione,
+          giorno,
+          oraInizio,
+          oraFine,
+        })
+      } catch {
+        prenotazioniRimosse = 0
+      }
+
       // Inserisce blocco se non esiste già.
       //
       // IMPORTANTISSIMO: su molte installazioni il gestionale inserisce un blocco "clonando" una riga reale
@@ -436,7 +529,16 @@ export async function postBloccaCorso(req: Request, res: Response) {
         .input("note", sql.NVarChar(200), "Blocco temporaneo")
         .query(qIns)
       const affected = Array.isArray((rr as any)?.rowsAffected) ? Number((rr as any).rowsAffected?.slice(-1)?.[0] ?? 0) : 0
-      return res.json({ ok: true, rowsAffected: affected, table: rawPi, giorno, oraInizio, oraFine, mode: "iscrizione-insert" })
+      return res.json({
+        ok: true,
+        rowsAffected: affected,
+        prenotazioniRimosse,
+        table: rawPi,
+        giorno,
+        oraInizio,
+        oraFine,
+        mode: "iscrizione-insert",
+      })
     }
 
     // Unblock: cancella le righe blocco (IDUtente NULL) per quella data/ora.

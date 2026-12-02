@@ -1293,6 +1293,7 @@ export function Corsi() {
       const ok = (body as any)?.ok
       const rows = (body as any)?.rowsAffected
       const mode = (body as any)?.mode
+      const rimosse = Number((body as any)?.prenotazioniRimosse ?? 0) || 0
       const apiMsg = (body as any)?.message ? String((body as any)?.message) : null
       const bodyPreview = (() => {
         try {
@@ -1303,10 +1304,14 @@ export function Corsi() {
           return String(body)
         }
       })()
+      const rimosseTxt =
+        vars?.blocked && rimosse > 0
+          ? `, cancellate ${rimosse} prenotazion${rimosse === 1 ? "e" : "i"}`
+          : ""
       const msg = eMsg
         ? `KO: ${eMsg}`
         : ok
-          ? `OK: ${vars?.blocked ? "bloccato" : "sbloccato"} (rows=${String(rows ?? 0)}${mode ? `, ${String(mode)}` : ""})`
+          ? `OK: ${vars?.blocked ? "bloccato" : "sbloccato"} (rows=${String(rows ?? 0)}${mode ? `, ${String(mode)}` : ""}${rimosseTxt})`
           : `KO: ${apiMsg ?? `risposta non valida (body=${bodyPreview})`}`
       setLastBloccaMsg(msg)
     },
@@ -2078,7 +2083,20 @@ export function Corsi() {
                                 <button
                                   type="button"
                                   disabled={bloccaCorsoM.isPending || !!g.isBloccato}
-                                  onClick={() =>
+                                  onClick={() => {
+                                    const daLiberare = g.partecipanti.filter((p) => !p.inAttesa && !isWalkInRow(p))
+                                    if (daLiberare.length >= 1 && daLiberare.length <= 2) {
+                                      const nomi = daLiberare
+                                        .map((p) => `${p.cognome ?? ""} ${p.nome ?? ""}`.trim() || "cliente")
+                                        .join(", ")
+                                      const n = daLiberare.length
+                                      const ok = window.confirm(
+                                        n === 1
+                                          ? `C'è 1 prenotazione (${nomi}). Bloccando il corso verrà cancellata, così il cliente potrà prenotare un altro corso. Continuare?`
+                                          : `Ci sono 2 prenotazioni (${nomi}). Bloccando il corso verranno cancellate, così i clienti potranno prenotare un altro corso. Continuare?`,
+                                      )
+                                      if (!ok) return
+                                    }
                                     bloccaCorsoM.mutate({
                                       idCorso: g.idLezione!,
                                       idPrenotazione: g.idPrenotazione,
@@ -2087,7 +2105,7 @@ export function Corsi() {
                                       blocked: true,
                                       motivo: "Bloccato da pagina Corsi",
                                     })
-                                  }
+                                  }}
                                   className="touch-manipulation rounded-lg border border-red-700/50 bg-red-950/30 px-4 py-2 text-sm font-semibold text-red-200 hover:bg-red-900/40 disabled:opacity-40"
                                   title={g.isBloccato ? "Già bloccato" : "Blocca il corso sul gestionale (non prenotabile)"}
                                 >
