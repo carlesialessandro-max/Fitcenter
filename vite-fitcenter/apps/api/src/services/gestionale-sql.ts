@@ -8394,12 +8394,37 @@ function corsoPrenotazioneTitoloRaw(raw: Record<string, unknown>): string {
   ).trim()
 }
 
+/** Serie fantasma nel gestionale: titolo tutto minuscolo (es. «sbarra a terra») vs corso attivo «SBARRA A TERRA». */
+function isTitoloCorsoTuttoMinuscolo(s: string): boolean {
+  const t = String(s ?? "").trim()
+  if (!t) return false
+  const letters = t.replace(/[^A-Za-zÀ-ÿ]/g, "")
+  if (letters.length < 3) return false
+  return t === t.toLocaleLowerCase("it-IT") && t !== t.toLocaleUpperCase("it-IT")
+}
+
+function hhmmToMinuti(hhmm: string): number | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm ?? "").trim())
+  if (!m) return null
+  return Number(m[1]) * 60 + Number(m[2])
+}
+
+/** Lezione vuota 08:00–23:00 (es. Total Flex): fascia aperta, non un corso. */
+function isLezioneVuotaOrarioNonCorso(oraInizio: string, oraFine: string): boolean {
+  const a = hhmmToMinuti(oraInizio)
+  const b = hhmmToMinuti(oraFine)
+  if (a == null || b == null) return false
+  const dur = b - a
+  return dur <= 0 || dur >= 180
+}
+
 /** Titoli fuori da FITNESS/H2O: scuola nuoto, danza, spa, tesseramenti, prove. Non escludere corsi acqua/terra attivi. */
 function isCorsoPaginaCorsiTitleExcluded(t: string): boolean {
   if (!t) return false
   // H2O attivi = ACQUA BELT/BIKE/GYM/…, GESTANTI, NUOTO ADULTI. Acquaticità/AQ è scuola nuoto, non elenco Corsi.
   if (/ACQUATICIT/.test(t)) return true
   if (/^AQ(\s|$)/.test(t)) return true
+  if (/TOTAL\s*FLEX/.test(t)) return true
   if (/\b0\s*[-–\/]\s*12\b/.test(t)) return true
   if (t.includes("SCUOLA NUOTO") || t.includes("SCUOLANUOTO")) return true
   if (t.includes("AGONISMO")) return true
@@ -8637,6 +8662,8 @@ function buildPrenotazioniLezioniVuoteSql(
     `${n} NOT LIKE N'%ACQUATICIT%'`,
     `${n} NOT LIKE N'AQ'`,
     `${n} NOT LIKE N'AQ %'`,
+    `${n} NOT LIKE N'%TOTAL FLEX%'`,
+    `${n} NOT LIKE N'%TOTALFLEX%'`,
     `${n} NOT LIKE N'SPA %'`,
   ]
 }
@@ -8844,7 +8871,7 @@ async function queryLezioniCorsiSenzaIscritti(
       if (!isCorsoPrenotazioneAttivo(row, giorno)) continue
       const oi = String(row.oraInizio ?? "").trim()
       const of = String(row.oraFine ?? "").trim()
-      if (oi && of && oi === of) continue
+      if (oi && of && (oi === of || isLezioneVuotaOrarioNonCorso(oi, of))) continue
       const titolo = String(row.servizio ?? "").trim()
       const titoloU = titolo
         .toUpperCase()
@@ -8853,6 +8880,7 @@ async function queryLezioniCorsiSenzaIscritti(
         .replace(/\s+/g, " ")
         .trim()
       if (titoloU && isCorsoPaginaCorsiTitleExcluded(titoloU)) continue
+      if (isTitoloCorsoTuttoMinuscolo(titolo)) continue
       seenLez.add(idLez)
       out.push(row)
     }
@@ -8962,6 +8990,7 @@ export async function queryPrenotazioniCorsi(params?: { giorno?: string }): Prom
       const raw = (r.raw ?? {}) as Record<string, unknown>
       // Solo FITNESS + H2O (anche con iscritti: evita bimbi/danza/ju-jitsu in elenco)
       if (!isCorsoPaginaCorsiFitnessH2o(raw)) return false
+      if (raw.__lezioniSenzaIscritti && isTitoloCorsoTuttoMinuscolo(String(r.servizio ?? ""))) return false
       return isCorsoPrenotazioneAttivo(r, giorno)
     })
   }

@@ -116,6 +116,31 @@ function normalizeCorsoText(s: string): string {
     .trim()
 }
 
+/** Lezione vuota con titolo tutto minuscolo = serie vecchia (es. «sbarra a terra» vs «SBARRA A TERRA»). */
+function isTitoloCorsoTuttoMinuscolo(s: string): boolean {
+  const t = s.trim()
+  if (!t) return false
+  const letters = t.replace(/[^A-Za-zÀ-ÿ]/g, "")
+  if (letters.length < 3) return false
+  return t === t.toLocaleLowerCase("it-IT") && t !== t.toLocaleUpperCase("it-IT")
+}
+
+function hhmmToMinuti(hhmm: string): number | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim())
+  if (!m) return null
+  return Number(m[1]) * 60 + Number(m[2])
+}
+
+/** Fascia aperta (es. Total Flex 08:00–23:00), non una lezione da 45–60 min. */
+function isLezioneVuotaOrarioNonCorso(oraInizio?: string, oraFine?: string): boolean {
+  if (!oraInizio || !oraFine) return false
+  const a = hhmmToMinuti(oraInizio)
+  const b = hhmmToMinuti(oraFine)
+  if (a == null || b == null) return false
+  const dur = b - a
+  return dur <= 0 || dur >= 180
+}
+
 /** Solo fuori da FITNESS/H2O (tesseramenti, appuntamenti, scuola nuoto, spa, danza). */
 function isCorsoTitoloNonAttivo(servizio: string): boolean {
   const t = normalizeCorsoText(servizio)
@@ -124,6 +149,7 @@ function isCorsoTitoloNonAttivo(servizio: string): boolean {
   if (/\bESORDIENTI\b/.test(t)) return true
   if (/ACQUATICIT/.test(t)) return true
   if (/^AQ(\s|$)/.test(t)) return true
+  if (/TOTAL\s*FLEX/.test(t)) return true
   if (/\b0\s*[-–\/]\s*12\b/.test(t)) return true
   if (t.includes("SCUOLA NUOTO") || t.includes("SCUOLANUOTO")) return true
   if (/\b(LUNEDI|MARTEDI|MERCOLEDI|GIOVEDI|VENERDI|SABATO|DOMENICA)\b/.test(t)) return true
@@ -200,6 +226,7 @@ export function groupByCorso(rows: PrenotazioneCorsoRow[]): CorsoGroup[] {
     const giorno = (r.giorno ?? "").trim() || "—"
     const raw = (r.raw ?? {}) as any
     const lessonOnly = !!raw?.__lezioniSenzaIscritti
+    if (lessonOnly && isTitoloCorsoTuttoMinuscolo(servizio)) continue
     const idLezione = lessonIdFromRaw(raw)
     const idPrenotazione = prenotazioneIdFromRaw(raw)
     const webVisibile = webVisibileFromRaw(raw)
@@ -231,6 +258,7 @@ export function groupByCorso(rows: PrenotazioneCorsoRow[]): CorsoGroup[] {
       ((r.oraFine ?? "").trim() && (r.oraFine ?? "").trim() !== "00:00" ? (r.oraFine ?? "").trim() : undefined) ??
       bestOraFromRaw(raw, ["DataFinePrenotazioneIscrizione", "DataOraFine", "DataFine", "Fine"]) ??
       ((r.oraFine ?? "").trim() ? (r.oraFine ?? "").trim() : undefined)
+    if (lessonOnly && isLezioneVuotaOrarioNonCorso(oraInizio, oraFine)) continue
     const isWait = !!r.inAttesa
     const waitNoTime = isWait && (!oraInizio || oraInizio === "00:00")
 
