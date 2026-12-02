@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { dataApi } from "@/api/data"
+import { compressLocandinaForEmail, EMAIL_LOCANDINA_PICK_MAX_BYTES } from "@/lib/email-locandina"
 import { formatItPhoneE164 } from "@/lib/phone"
 import type { AttiviContatto, AttiviProdotto } from "@/types/gestionale"
 
@@ -50,7 +51,6 @@ function prodottiDi(c: AttiviContatto): AttiviProdotto[] {
   return [{ macro: c.macro ?? "", categoria: c.categoria, piano: c.piano || c.categoria }]
 }
 
-const IMAGE_MAX_BYTES = 8 * 1024 * 1024
 const IMAGE_OK = /^image\/(jpeg|jpg|png|webp|gif)$/i
 const TEST_EMAIL_KEY = "fitcenter-attivi-test-email"
 const TEST_SMS_KEY = "fitcenter-attivi-test-sms"
@@ -113,6 +113,8 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
   const [imageFile, setImageFile] = useState<File | null>(null)
   const [imagePreview, setImagePreview] = useState<string | null>(null)
   const [imageErr, setImageErr] = useState<string | null>(null)
+  const [imageHint, setImageHint] = useState<string | null>(null)
+  const [imageBusy, setImageBusy] = useState(false)
   const imageInputRef = useRef<HTMLInputElement>(null)
   const [confirm, setConfirm] = useState(false)
   const [resultMsg, setResultMsg] = useState<string | null>(null)
@@ -366,21 +368,36 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
   function clearImage() {
     setImageFile(null)
     setImageErr(null)
+    setImageHint(null)
+    setImageBusy(false)
     if (imageInputRef.current) imageInputRef.current.value = ""
   }
 
-  function onPickImage(f: File | undefined) {
+  async function onPickImage(f: File | undefined) {
     if (!f) return
     if (!IMAGE_OK.test(f.type)) {
       setImageErr("Usa JPG, PNG, WebP o GIF")
       return
     }
-    if (f.size > IMAGE_MAX_BYTES) {
-      setImageErr("Grafica troppo pesante (max 8 MB)")
+    if (f.size > EMAIL_LOCANDINA_PICK_MAX_BYTES) {
+      setImageErr("Grafica troppo pesante (max 20 MB)")
       return
     }
     setImageErr(null)
-    setImageFile(f)
+    setImageHint(null)
+    setImageBusy(true)
+    try {
+      const out = await compressLocandinaForEmail(f)
+      setImageFile(out.file)
+      if (out.toBytes < out.fromBytes) {
+        setImageHint(`Ottimizzata per l'email: ${(out.fromBytes / 1024).toFixed(0)} KB → ${(out.toBytes / 1024).toFixed(0)} KB`)
+      }
+    } catch (e) {
+      setImageFile(null)
+      setImageErr((e as Error)?.message || "Impossibile ottimizzare la grafica")
+    } finally {
+      setImageBusy(false)
+    }
   }
 
   function close() {
@@ -398,6 +415,7 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
     text.trim().length > 0 &&
     (channel !== "email" || subject.trim().length > 0) &&
     !imageErr &&
+    !imageBusy &&
     reachable.length > 0 &&
     reachable.length <= MAX_DEST &&
     !sendM.isPending &&
@@ -407,6 +425,7 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
     text.trim().length > 0 &&
     !testM.isPending &&
     !sendM.isPending &&
+    !imageBusy &&
     (channel === "sms"
       ? Boolean(formatItPhoneE164(testSms.trim()))
       : subject.trim().length > 0 && EMAIL_OK.test(testEmail.trim()) && !imageErr)
@@ -705,7 +724,11 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
                     className="hidden"
                     onChange={(e) => onPickImage(e.target.files?.[0])}
                   />
-                  {imagePreview && imageFile ? (
+                  {imageBusy ? (
+                    <div className="rounded-lg border border-dashed border-zinc-600 bg-zinc-950 px-3 py-3 text-sm text-zinc-400">
+                      Ottimizzazione grafica per l&apos;email…
+                    </div>
+                  ) : imagePreview && imageFile ? (
                     <div className="flex items-start gap-3 rounded-lg border border-zinc-700 bg-zinc-950 p-2">
                       <img
                         src={imagePreview}
@@ -717,6 +740,7 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
                         <p className="mt-0.5 text-[11px] text-zinc-500">
                           {(imageFile.size / 1024).toFixed(0)} KB · nell&apos;email compare sopra il testo
                         </p>
+                        {imageHint ? <p className="mt-0.5 text-[11px] text-emerald-400/90">{imageHint}</p> : null}
                         <div className="mt-2 flex flex-wrap gap-3">
                           <button
                             type="button"
@@ -743,7 +767,7 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
                     >
                       Allega locandina (JPG, PNG…)
                       <span className="mt-0.5 block text-[11px] text-zinc-600">
-                        Compare nell&apos;email sopra il testo. Max 8 MB.
+                        La riduciamo in automatico (circa 280 KB) così l&apos;email non è pesante.
                       </span>
                     </button>
                   )}
