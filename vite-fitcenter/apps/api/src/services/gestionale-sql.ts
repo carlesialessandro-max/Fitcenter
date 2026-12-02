@@ -8401,10 +8401,13 @@ function isCorsoPaginaCorsiTitleExcluded(t: string): boolean {
   if (t.includes("AGONISMO")) return true
   if (t.includes("BISETTIMANALE") || t.includes("TRISETTIMANALE")) return true
   if (/\b(LUNEDI|MARTEDI|MERCOLEDI|GIOVEDI|VENERDI|SABATO|DOMENICA)\b/.test(t)) return true
-  // MART. 17.45 LIV. D (scuola nuoto): MART non è MAR.
-  if (/\b(LUN|MART?|MER|GIOV?|VEN|SAB|DOM)\.?\s*\d/.test(t)) return true
-  if (/\d{1,2}[.,:]\d{2}.*\b(LUN|MART?|MER|GIOV?|VEN|SAB|DOM)\b/.test(t)) return true
+  // MART. 17.45 LIV. D / MERC.17.45 LI. E (scuola nuoto): MART≠MAR, MERC≠MER.
+  if (/\b(LUN|MART?|MERC?|GIOV?|VEN|SAB|DOM)\.?\s*\d/.test(t)) return true
+  if (/\d{1,2}[.,:]\d{2}.*\b(LUN|MART?|MERC?|GIOV?|VEN|SAB|DOM)\b/.test(t)) return true
+  if (/\bLIV\.?\s*[A-G]\b/.test(t) || /\bLI\.\s*[A-G]\b/.test(t)) return true
+  if (/\b\d{1,2}\s*[-–\/]\s*\d{1,2}\s*ANNI\b/.test(t)) return true
   if (/\b(BIMBI|BAMBINI|PROPEDEUTICA|KIDS|ESORDIENTI|7-10 ANNI|5-7 ANNI|3-5 ANNI)\b/.test(t)) return true
+  if (/\bSBARRA\b/.test(t)) return true
   if (/\b(JU-?JITSU|JU\s*-?\s*JITSU|SQUADRA|APP\.?\s*TO|APPUNTAMENTI?)\b/.test(t)) return true
   if (/\bUISP\b/.test(t)) return true
   if (/\bPROVA\b/.test(t) || t === "PROVE") return true
@@ -8531,6 +8534,8 @@ function corsoTitleInFitnessH2oCatalog(rawTitle: string): boolean {
   const n = normCorsoCatalogTitle(rawTitle.replace(/^\s*(FITNESS|H2O|H20)\s*[-–:]\s*/i, ""))
   if (!n) return false
   if (titles.has(n)) return true
+  // Evita che "AQ" matchi "ACQUATICITA" / "ACQUA TABATA" (titoli corti ⊂ catalogo).
+  if (n.length < 6) return false
   for (const c of titles) {
     if (c.length >= 6 && (n.includes(c) || c.includes(n))) return true
   }
@@ -8617,6 +8622,15 @@ function buildPrenotazioniLezioniVuoteSql(
     `${n} NOT LIKE N'%ESORDIENTI%'`,
     `${n} NOT LIKE N'%COUNTRY DANCE%'`,
     `${n} NOT LIKE N'MART.%'`,
+    `${n} NOT LIKE N'MERC.%'`,
+    `${n} NOT LIKE N'MER.%'`,
+    `${n} NOT LIKE N'LUN.%'`,
+    `${n} NOT LIKE N'GIOV.%'`,
+    `${n} NOT LIKE N'VEN.%'`,
+    `${n} NOT LIKE N'SAB.%'`,
+    `${n} NOT LIKE N'DOM.%'`,
+    `${n} NOT LIKE N'%ANNI%'`,
+    `${n} NOT LIKE N'%SBARRA%'`,
     `${n} NOT LIKE N'SPA %'`,
   ]
 }
