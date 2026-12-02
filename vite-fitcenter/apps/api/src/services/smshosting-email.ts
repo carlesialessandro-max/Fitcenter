@@ -1,0 +1,243 @@
+import crypto from "crypto"
+import fs from "fs"
+import path from "path"
+import type { Request, Response } from "express"
+import { CAMPAGNE_FROM, publicSiteUrl } from "../lib/mail-campagne.js"
+import { getDataDir } from "../store/persist.js"
+
+const API_BASE = "https://api.smshosting.it/rest/api"
+const TEMPLATE_TITLE = "FitCenter CRM"
+const CHUNK = 50
+const LOCANDINE_DIR = "campagne-locandine"
+const FILE_OK = /^[a-zA-Z0-9_-]+\.(jpe?g|png|webp|gif)$/i
+
+function env(k: string): string | undefined {
+  const v = process.env[k]
+  if (!v) return undefined
+  let t = v.trim()
+  if ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'"))) {
+    t = t.slice(1, -1).trim()
+  }
+  return t || undefined
+}
+
+function looksLikePlaceholderCredential(v: string): boolean {
+  return /la_tua|your_|esempio|example|placeholder|xxx+|AUTH_KEY|AUTH_SECRET|inserisci|changeme/i.test(v)
+}
+
+function smshostingCredentials(): { user: string; pass: string } | null {
+  const user = env("SMSHOSTING_AUTH_KEY") ?? env("SMSHOSTING_USER")
+  const pass = env("SMSHOSTING_AUTH_SECRET") ?? env("SMSHOSTING_PASSWORD")
+  if (!user || !pass) return null
+  if (looksLikePlaceholderCredential(user) || looksLikePlaceholderCredential(pass)) return null
+  return { user, pass }
+}
+
+export function isSmshostingEmailConfigured(): boolean {
+  return smshostingCredentials() !== null
+}
+
+function locandineDir(): string {
+  const dir = path.join(getDataDir(), LOCANDINE_DIR)
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
+  return dir
+}
+
+export function saveCampagnaLocandina(input: {
+  buffer: Buffer
+  contentType: string
+  filename?: string
+  req?: Request
+}): string {
+  const ext =
+    input.contentType === "image/png"
+      ? ".png"
+      : input.contentType === "image/webp"
+        ? ".webp"
+        : input.contentType === "image/gif"
+          ? ".gif"
+          : ".jpg"
+  const id = crypto.randomBytes(12).toString("hex")
+  const name = `${id}${ext}`
+  fs.writeFileSync(path.join(locandineDir(), name), input.buffer)
+  return `${publicSiteUrl(input.req)}/api/campagne-locandine/${name}`
+}
+
+export function serveCampagnaLocandina(req: Request, res: Response) {
+  const file = String(req.params.file ?? "").trim()
+  if (!FILE_OK.test(file)) {
+    res.status(404).end()
+    return
+  }
+  const abs = path.join(locandineDir(), file)
+  if (!fs.existsSync(abs)) {
+    res.status(404).end()
+    return
+  }
+  res.setHeader("Cache-Control", "public, max-age=86400")
+  res.setHeader("Cross-Origin-Resource-Policy", "cross-origin")
+  res.sendFile(abs)
+}
+
+async function smshForm(
+  pathRel: string,
+  method: "GET" | "POST" | "PUT",
+  params?: Record<string, string>,
+): Promise<{ ok: boolean; status: number; json: Record<string, unknown> | null; body: string }> {
+  const creds = smshostingCredentials()
+  if (!creds) return { ok: false, status: 0, json: null, body: "credenziali_mancanti" }
+  const auth = Buffer.from(`${creds.user}:${creds.pass}`).toString("base64")
+  const url = method === "GET" && params
+    ? `${API_BASE}${pathRel}?${new URLSearchParams(params).toString()}`
+    : `${API_BASE}${pathRel}`
+  const res = await fetch(url, {
+    method,
+    headers: {
+      Authorization: `Basic ${auth}`,
+      Accept: "application/json",
+      ...(method === "GET" ? {} : { "Content-Type": "application/x-www-form-urlencoded" }),
+    },
+    body: method === "GET" ? undefined : new URLSearchParams(params ?? {}).toString(),
+    signal: AbortSignal.timeout(60_000),
+  })
+  const body = await res.text().catch(() => "")
+  let json: Record<string, unknown> | null = null
+  try {
+    json = body ? (JSON.parse(body) as Record<string, unknown>) : null
+  } catch {
+    json = null
+  }
+  return { ok: res.ok, status: res.status, json, body }
+}
+
+type TemplateRow = { id: string; title: string }
+
+function asTemplates(raw: Record<string, unknown> | null): TemplateRow[] {
+  if (!raw) return []
+  const nested = (raw.emailTemplatesResult as Record<string, unknown> | undefined)?.templates
+  const list = Array.isArray(raw.templates) ? raw.templates : Array.isArray(nested) ? nested : []
+  const out: TemplateRow[] = []
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue
+    const o = item as Record<string, unknown>
+    const id = String(o.id ?? "").trim()
+    const title = String(o.title ?? o.name ?? "").trim()
+    if (id) out.push({ id, title })
+  }
+  return out
+}
+
+async function resolveTemplate(): Promise<{ id: string; owned: boolean } | null> {
+  const envId = env("SMSHOSTING_EMAIL_TEMPLATE_ID")
+  const listed = await smshForm("/email/template/list", "GET", { offset: "0", limit: "50" })
+  const rows = asTemplates(listed.json)
+  if (envId) return { id: envId, owned: true }
+  const named = rows.find((t) => t.title.toLowerCase() === TEMPLATE_TITLE.toLowerCase())
+  if (named) return { id: named.id, owned: true }
+  const created = await smshForm("/email/template", "POST", {
+    title: TEMPLATE_TITLE,
+    contentType: "HTML",
+    html: "<div>{{{f_s_html}}}</div>",
+  })
+  const createdId = String(
+    (created.json?.id ?? (created.json?.template as Record<string, unknown> | undefined)?.id) ?? "",
+  ).trim()
+  if (created.ok && createdId) return { id: createdId, owned: true }
+  if (rows[0]?.id) return { id: rows[0].id, owned: false }
+  return null
+}
+
+async function pushTemplateHtml(templateId: string, html: string): Promise<void> {
+  const payload = { title: TEMPLATE_TITLE, contentType: "HTML", html }
+  const put = await smshForm(`/email/template/${encodeURIComponent(templateId)}`, "PUT", payload)
+  if (put.ok) return
+  await smshForm("/email/template", "POST", { ...payload, id: templateId })
+}
+
+function previewText(text: string): string {
+  return text.replace(/\s+/g, " ").trim().slice(0, 90)
+}
+
+function sleepMs(ms: number) {
+  return new Promise((r) => setTimeout(r, ms))
+}
+
+export type CampagnaEmailDest = { sent: boolean; nota: string }
+
+export async function sendCampagnaEmails(input: {
+  emails: string[]
+  subject: string
+  html: string
+  text: string
+}): Promise<{ results: Map<string, CampagnaEmailDest>; errors: string[] }> {
+  const results = new Map<string, CampagnaEmailDest>()
+  const errors: string[] = []
+  const emails = [...new Set(input.emails.map((e) => e.trim().toLowerCase()).filter(Boolean))]
+  if (!emails.length) return { results, errors }
+  if (!isSmshostingEmailConfigured()) {
+    for (const e of emails) results.set(e, { sent: false, nota: "SMSHosting non configurato" })
+    errors.push("SMSHosting non configurato (SMSHOSTING_USER / SMSHOSTING_PASSWORD)")
+    return { results, errors }
+  }
+
+  const from = env("SMSHOSTING_EMAIL_FROM") ?? CAMPAGNE_FROM
+  const fromName = env("SMSHOSTING_EMAIL_FROM_NAME") ?? "H2Sport"
+  const sandbox = env("SMSHOSTING_EMAIL_SANDBOX") === "true"
+  const template = await resolveTemplate()
+  const templateId = template?.id
+  if (template?.owned && templateId) {
+    try {
+      await pushTemplateHtml(templateId, input.html)
+    } catch (e) {
+      console.log("[EMAIL][SMSHOSTING] template html:", (e as Error)?.message ?? e)
+    }
+  }
+
+  for (let i = 0; i < emails.length; i += CHUNK) {
+    const chunk = emails.slice(i, i + CHUNK)
+    const toJson = JSON.stringify(chunk.map((to) => ({ to, f_s_html: input.html })))
+    const params: Record<string, string> = {
+      from,
+      fromName,
+      to: toJson,
+      subject: input.subject,
+      subjectPreviewText: previewText(input.text),
+      enableOpenTracking: "true",
+      enableLinkTracking: "true",
+      html: input.html,
+    }
+    if (templateId) params.templateId = templateId
+    if (sandbox) params.sandbox = "true"
+
+    const out = await smshForm("/email/send", "POST", params)
+    if (!out.ok) {
+      const msg =
+        String(out.json?.errorMsg ?? out.json?.message ?? out.body ?? "").trim().slice(0, 280) ||
+        `http_${out.status}`
+      console.log("[EMAIL][SMSHOSTING-ERROR]", out.status, msg)
+      if (errors.length < 8) errors.push(msg)
+      for (const e of chunk) results.set(e, { sent: false, nota: msg })
+    } else {
+      const inserted = Number(out.json?.emailInserted ?? 0)
+      const rows = Array.isArray(out.json?.email) ? (out.json.email as Record<string, unknown>[]) : []
+      const byTo = new Map<string, string>()
+      for (const row of rows) {
+        const to = String(row.to ?? "").trim().toLowerCase()
+        const st = String(row.status ?? "").toUpperCase()
+        if (to) byTo.set(to, st)
+      }
+      for (const e of chunk) {
+        const st = byTo.get(e)
+        if (st === "NOT_INSERTED" || st === "ERROR") {
+          results.set(e, { sent: false, nota: st })
+        } else if (st === "INSERTED" || st === "SANDBOX" || inserted > 0 || out.ok) {
+          results.set(e, { sent: true, nota: "SMSHosting ha accettato" })
+        } else {
+          results.set(e, { sent: false, nota: "not_inserted" })
+        }
+      }
+    }
+    if (i + CHUNK < emails.length) await sleepMs(150)
+  }
+  return { results, errors }
+}

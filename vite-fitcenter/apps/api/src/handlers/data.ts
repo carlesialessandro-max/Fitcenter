@@ -31,6 +31,11 @@ import type {
   DettaglioMeseResponse,
 } from "../types/gestionale.js"
 import { sendMail, isSmtpConfigured } from "../services/mailer.js"
+import {
+  isSmshostingEmailConfigured,
+  saveCampagnaLocandina,
+  sendCampagnaEmails,
+} from "../services/smshosting-email.js"
 import { sendSms, isSmsConfigured, isSmsSandboxMode } from "../services/sms.js"
 import { attiviInviiStore, type AttiviInvioRecipient } from "../store/attivi-invii.js"
 import { mailBlacklistStore } from "../store/mail-blacklist.js"
@@ -2173,10 +2178,22 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
     }
     const locandina = parsedImage && "buffer" in parsedImage ? parsedImage : null
     const linkOfferta = String(body.linkOfferta ?? "").trim() || undefined
+    const viaSmshEmail = channel === "email" && isSmshostingEmailConfigured()
 
-    if (channel === "email" && !isSmtpConfigured()) {
-      return res.status(503).json({ message: "SMTP non configurato (SMTP_HOST / SMTP_USER / SMTP_PASS)" })
+    if (channel === "email" && !viaSmshEmail && !isSmtpConfigured()) {
+      return res.status(503).json({
+        message: "Email non configurata: serve SMSHosting (piano Premium) oppure SMTP_HOST / SMTP_USER / SMTP_PASS",
+      })
     }
+    const locandinaUrl =
+      locandina && viaSmshEmail
+        ? saveCampagnaLocandina({
+            buffer: locandina.buffer,
+            contentType: locandina.contentType,
+            filename: locandina.filename,
+            req,
+          })
+        : undefined
     const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     if (testTo) {
       const actorTest = getScopedUser(req)
@@ -2260,30 +2277,43 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
       if (!emailOk.test(testTo)) {
         return res.status(400).json({ message: "Email di prova non valida" })
       }
-      const campaign = campagneMailBody(req, text, Boolean(locandina), linkOfferta)
-      const out = await sendMail({
-        to: testTo,
-        subject,
-        text: campaign.text,
-        html: campaign.html,
-        headers: campaign.headers,
-        ...(locandina
-          ? {
-              attachments: [
-                {
-                  filename: locandina.filename,
-                  content: locandina.buffer,
-                  contentType: locandina.contentType,
-                  cid: ATTIVI_IMAGE_CID,
-                },
-              ],
+      const campaign = campagneMailBody(req, text, Boolean(locandina), linkOfferta, locandinaUrl)
+      const out = viaSmshEmail
+        ? await sendCampagnaEmails({
+            emails: [testTo],
+            subject,
+            html: campaign.html,
+            text: campaign.text,
+          }).then((r) => {
+            const row = r.results.get(testTo.toLowerCase())
+            return {
+              sent: Boolean(row?.sent),
+              detail: row?.nota ?? r.errors[0],
             }
-          : {}),
-      })
+          })
+        : await sendMail({
+            to: testTo,
+            subject,
+            text: campaign.text,
+            html: campaign.html,
+            headers: campaign.headers,
+            ...(locandina
+              ? {
+                  attachments: [
+                    {
+                      filename: locandina.filename,
+                      content: locandina.buffer,
+                      contentType: locandina.contentType,
+                      cid: ATTIVI_IMAGE_CID,
+                    },
+                  ],
+                }
+              : {}),
+          })
       logProva({
         sent: out.sent,
         dest: testTo,
-        errors: out.sent ? [] : [out.detail ?? "SMTP non ha accettato l'invio"],
+        errors: out.sent ? [] : [out.detail ?? "Invio non accettato"],
       })
       if (!out.sent) {
         return res.status(502).json({
@@ -2294,7 +2324,7 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
           sent: 0,
           failed: 1,
           skipped: 0,
-          errors: [out.detail ?? "SMTP non ha accettato l'invio"],
+          errors: [out.detail ?? "Invio non accettato"],
           test: true,
         })
       }
@@ -2440,43 +2470,61 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
         }
         return res.status(400).json({ message: "Nessuna email valida nei destinatari selezionati" })
       }
-      const campaign = campagneMailBody(req, text, Boolean(locandina), linkOfferta)
-      const chunkSize = 40
-      for (let i = 0; i < emails.length; i += chunkSize) {
-        const chunk = emails.slice(i, i + chunkSize)
-        const to = chunk[0]!
-        const bcc = chunk.length > 1 ? chunk.slice(1).join(", ") : undefined
-        const out = await sendMail({
-          to,
-          bcc,
+      const campaign = campagneMailBody(req, text, Boolean(locandina), linkOfferta, locandinaUrl)
+      if (viaSmshEmail) {
+        const out = await sendCampagnaEmails({
+          emails,
           subject,
-          text: campaign.text,
           html: campaign.html,
-          headers: campaign.headers,
-          ...(locandina
-            ? {
-                attachments: [
-                  {
-                    filename: locandina.filename,
-                    content: locandina.buffer,
-                    contentType: locandina.contentType,
-                    cid: ATTIVI_IMAGE_CID,
-                  },
-                ],
-              }
-            : {}),
+          text: campaign.text,
         })
-        if (out.detail && errors.length < 8 && (!out.sent || (out.rejected?.length ?? 0) > 0)) {
-          errors.push(out.detail)
+        for (const det of out.errors) {
+          if (errors.length < 8) errors.push(det)
         }
-        for (const em of chunk) {
-          const cls = classifySmtpDest(em, out, normAddr)
-          if (cls.blacklist) autoBlacklist.add(normAddr(em))
+        for (const em of emails) {
+          const row = out.results.get(em) ?? { sent: false, nota: "esito mancante" }
           for (const r of byEmail.get(em) ?? []) {
-            mark(r, cls.esito, r.email, cls.nota)
+            mark(r, row.sent ? "sent" : "failed", r.email, row.nota)
           }
         }
-        if (i + chunkSize < emails.length) await sleepMs(120)
+      } else {
+        const chunkSize = 40
+        for (let i = 0; i < emails.length; i += chunkSize) {
+          const chunk = emails.slice(i, i + chunkSize)
+          const to = chunk[0]!
+          const bcc = chunk.length > 1 ? chunk.slice(1).join(", ") : undefined
+          const out = await sendMail({
+            to,
+            bcc,
+            subject,
+            text: campaign.text,
+            html: campaign.html,
+            headers: campaign.headers,
+            ...(locandina
+              ? {
+                  attachments: [
+                    {
+                      filename: locandina.filename,
+                      content: locandina.buffer,
+                      contentType: locandina.contentType,
+                      cid: ATTIVI_IMAGE_CID,
+                    },
+                  ],
+                }
+              : {}),
+          })
+          if (out.detail && errors.length < 8 && (!out.sent || (out.rejected?.length ?? 0) > 0)) {
+            errors.push(out.detail)
+          }
+          for (const em of chunk) {
+            const cls = classifySmtpDest(em, out, normAddr)
+            if (cls.blacklist) autoBlacklist.add(normAddr(em))
+            for (const r of byEmail.get(em) ?? []) {
+              mark(r, cls.esito, r.email, cls.nota)
+            }
+          }
+          if (i + chunkSize < emails.length) await sleepMs(120)
+        }
       }
     } else {
       const byPhone = new Map<string, { raw: string; rows: typeof rows }>()

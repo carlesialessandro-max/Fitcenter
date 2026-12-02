@@ -99,10 +99,12 @@ export function attiviEmailHtml(
   unsubUrl: string,
   privacyUrl: string,
   imageHref?: string | null,
+  imageSrcUrl?: string | null,
 ): string {
   const body = linkifyEscapedText(escapeHtml(text)).replace(/\r\n|\r|\n/g, "<br>")
   const href = safeHttpUrl(imageHref) ?? firstHttpUrl(text)
-  const imgTag = `<img src="cid:${ATTIVI_IMAGE_CID}" alt="Locandina" width="560" style="max-width:100%;width:100%;height:auto;border:0;display:block;border-radius:8px;" />`
+  const src = escapeHtml(String(imageSrcUrl ?? "").trim() || `cid:${ATTIVI_IMAGE_CID}`)
+  const imgTag = `<img src="${src}" alt="Locandina" width="560" style="max-width:100%;width:100%;height:auto;border:0;display:block;border-radius:8px;" />`
   const img = withImage
     ? href
       ? `<p style="margin:0 0 20px;"><a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" style="display:block;text-decoration:none;">${imgTag}</a></p>`
@@ -111,12 +113,18 @@ export function attiviEmailHtml(
   return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#111;">${img}${body}${campagneFooterHtml(unsubUrl, privacyUrl)}</div>`
 }
 
-export function campagneMailBody(req: Request, text: string, withImage: boolean, imageHref?: string | null) {
+export function campagneMailBody(
+  req: Request,
+  text: string,
+  withImage: boolean,
+  imageHref?: string | null,
+  imageSrcUrl?: string | null,
+) {
   const unsubUrl = campagneUnsubUrl(req)
   const privacyUrl = campagnePrivacyUrl(req)
   return {
     text: `${text.trim()}\n\n${campagneFooterText(unsubUrl, privacyUrl)}`,
-    html: attiviEmailHtml(text, withImage, unsubUrl, privacyUrl, imageHref),
+    html: attiviEmailHtml(text, withImage, unsubUrl, privacyUrl, imageHref, imageSrcUrl),
     headers: {
       "List-Unsubscribe": `<mailto:${CAMPAGNE_FROM}?subject=Annulla%20iscrizione>, <${unsubUrl}>`,
     } as Record<string, string>,

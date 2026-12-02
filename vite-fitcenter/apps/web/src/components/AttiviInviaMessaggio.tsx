@@ -352,7 +352,7 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
         if (!res.ok) setTestMsg(`Prova SMS non consegnata: ${(res.errors ?? []).join("; ") || "errore SMS"}`)
       } else {
         setTestMsg(`Prova inviata a ${testEmail.trim()}. Controlla la casella (anche spam). Gli abbonati non hanno ricevuto nulla.`)
-        if (!res.ok) setTestMsg(`Prova non consegnata: ${(res.errors ?? []).join("; ") || "errore SMTP"}`)
+        if (!res.ok) setTestMsg(`Prova non consegnata: ${(res.errors ?? []).join("; ") || "errore email"}`)
       }
       void queryClient.invalidateQueries({ queryKey: ["abbonamenti-attivi-invii"] })
     },
@@ -466,7 +466,7 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
                 </h2>
                 <p className="mt-0.5 text-xs text-zinc-500">
                   {elenco === "scaduti"
-                    ? "Stesso invio degli attivi: email in BCC a gruppi di 40. Chi è senza email viene saltato. L’invio a migliaia di indirizzi può richiedere alcuni minuti."
+                    ? "Stesso invio degli attivi: le email partono da SMSHosting (non dalla casella info@). Chi è senza email viene saltato. L’invio a migliaia di indirizzi può richiedere alcuni minuti."
                     : "Come in gestionale: scegli il gruppo (Rossi, Pacchetti ingressi, Nuoto libero…) poi uno o più prodotti. «h2o» filtra solo SMILE H2O; i pacchetti si selezionano dall'elenco, non arrivano da quella ricerca. Puoi filtrare maschi/femmine. Staff esclusi."}
                 </p>
               </div>
@@ -798,7 +798,7 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
               <p className="mt-1 text-[11px] text-zinc-500">
                 {channel === "sms"
                   ? `${text.length}/1000 caratteri · SMSHosting (un SMS per cellulare; non compare in «Campagne»)`
-                  : "Email in BCC: in Gmail non vedi gli altri. In fondo c’è copyright e Annulla iscrizione. Chi è in blacklist viene saltato (Log invii)."}
+                  : "Le email partono da SMSHosting, a pacchetti di 50, senza importare i contatti. In fondo c’è copyright e Annulla iscrizione. Chi è in blacklist viene saltato (Log invii)."}
               </p>
             </div>
 
@@ -904,7 +904,7 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
               )}
               {reachable.length > SEND_BATCH && reachable.length <= MAX_DEST ? (
                 <p className="mt-2 text-xs text-zinc-500">
-                  Invio a lotti da {SEND_BATCH} (BCC da 40 come sugli attivi). Non chiudere la pagina finché non finisce.
+                  Invio a lotti da {SEND_BATCH} via SMSHosting. Non chiudere la pagina finché non finisce.
                 </p>
               ) : null}
               {sendM.isError && <p className="mt-2 text-sm text-red-400">{(sendM.error as Error).message}</p>}
