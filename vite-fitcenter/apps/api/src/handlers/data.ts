@@ -2432,6 +2432,13 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
           mark(r, "skipped", null, "Nessun cellulare in anagrafica")
           continue
         }
+        if (elenco === "scaduti") {
+          const e = (r.email ?? "").trim()
+          if (e && emailOk.test(e)) {
+            mark(r, "skipped", t, "Ha email: newsletter, non SMS")
+            continue
+          }
+        }
         const prev = byPhone.get(k)
         if (prev) prev.rows.push(r)
         else byPhone.set(k, { raw: t, rows: [r] })

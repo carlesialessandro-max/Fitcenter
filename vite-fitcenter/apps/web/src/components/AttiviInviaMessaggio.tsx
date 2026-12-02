@@ -326,9 +326,13 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
 
   const selectedRows = useMemo(() => rows.filter((r) => selected.has(r.clienteId)), [rows, selected])
   const reachable = useMemo(() => {
-    if (channel === "email") return selectedRows.filter((r) => r.email)
+    if (channel === "email") return selectedRows.filter((r) => r.email && EMAIL_OK.test(r.email.trim()))
+    // Scaduti: SMS solo a chi non ha email (la newsletter copre chi ce l'ha).
+    if (elenco === "scaduti") {
+      return selectedRows.filter((r) => r.telefono && !EMAIL_OK.test((r.email ?? "").trim()))
+    }
     return selectedRows.filter((r) => r.telefono)
-  }, [selectedRows, channel])
+  }, [selectedRows, channel, elenco])
 
   function clearImage() {
     setImageFile(null)
@@ -769,16 +773,34 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
                   Confermo l&apos;invio {channel === "email" ? "email" : "SMS"} a{" "}
                   <strong className="text-zinc-100">{reachable.length}</strong> persone
                   {selectedRows.length > reachable.length
-                    ? ` (${selectedRows.length - reachable.length} senza ${channel === "email" ? "email" : "telefono"} esclusi)`
+                    ? ` (${selectedRows.length - reachable.length} ${
+                        channel === "email"
+                          ? "senza email"
+                          : elenco === "scaduti"
+                            ? "senza cellulare o già con email"
+                            : "senza telefono"
+                      } esclusi)`
                     : ""}
                   .
                 </span>
               </label>
               {selectedRows.length > reachable.length && (
                 <p className="mt-2 text-xs text-amber-300/90">
-                  Esclusi (niente {channel === "email" ? "email" : "telefono"} in anagrafica):{" "}
+                  Esclusi (
+                  {channel === "email"
+                    ? "niente email in anagrafica"
+                    : elenco === "scaduti"
+                      ? "niente cellulare oppure già con email (newsletter)"
+                      : "niente telefono in anagrafica"}
+                  ):{" "}
                   {(() => {
-                    const missing = selectedRows.filter((r) => (channel === "email" ? !r.email : !r.telefono))
+                    const missing = selectedRows.filter((r) =>
+                      channel === "email"
+                        ? !r.email
+                        : elenco === "scaduti"
+                          ? !r.telefono || EMAIL_OK.test((r.email ?? "").trim())
+                          : !r.telefono,
+                    )
                     const shown = missing.slice(0, 12).map((r) => r.nome)
                     return shown.join(", ") + (missing.length > 12 ? ` e altri ${missing.length - 12}` : "")
                   })()}

@@ -11,6 +11,17 @@ import type { AttiviContatto, AttiviProdotto } from "@/types/gestionale"
 type SegmentoFiltro = "tutti" | "adulti" | "bambini"
 type SessoFiltro = "tutti" | "M" | "F"
 type ContattoFiltro = "tutti" | "email" | "soloCellulare"
+
+const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+function hasEmailValida(email: string | null | undefined): boolean {
+  const e = (email ?? "").trim()
+  return Boolean(e) && EMAIL_OK.test(e)
+}
+
+function hasCellulare(tel: string | null | undefined): boolean {
+  return Boolean((tel ?? "").trim())
+}
 type Leaf = { key: string; gruppo: string; piano: string; n: number }
 
 function localIsoDate(d = new Date()): string {
@@ -283,8 +294,9 @@ export function ScadutiEx() {
   const rowsAll = data?.rows ?? []
   const rows = useMemo(() => {
     return rowsAll.filter((r) => {
-      if (contattoFiltro === "email") return Boolean(r.email)
-      if (contattoFiltro === "soloCellulare") return Boolean(r.telefono) && !r.email
+      if (contattoFiltro === "email") return hasEmailValida(r.email)
+      // SMS: solo chi ha il cellulare e non può ricevere la newsletter.
+      if (contattoFiltro === "soloCellulare") return hasCellulare(r.telefono) && !hasEmailValida(r.email)
       return true
     })
   }, [rowsAll, contattoFiltro])
@@ -366,6 +378,7 @@ export function ScadutiEx() {
             Adulti = GOLD, rinnovi, gym, nuoto, corsi, rossi/verdi, master, private adulti. Bambini =
             acquaticità, agonismo categorie, scuola nuoto bambini, private bambini. Niente FITNESS_old,
             abbigliamento squadra, tesseramenti. Nessun gruppo spuntato = tutto il listino.
+            Newsletter = «Con email»; SMS = «Solo cellulare (niente email)» (chi ha già la mail è escluso).
           </p>
         </div>
         <label className="flex items-center gap-2 text-sm text-zinc-400">
@@ -425,7 +438,7 @@ export function ScadutiEx() {
           [
             ["tutti", "Tutti"],
             ["email", "Con email"],
-            ["soloCellulare", "Solo cellulare"],
+            ["soloCellulare", "Solo cellulare (niente email)"],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -625,13 +638,13 @@ export function ScadutiEx() {
               <div>
                 <p className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">Con email</p>
                 <p className="text-xl font-semibold tabular-nums text-zinc-200">
-                  {isFetching ? "…" : rows.filter((r) => r.email).length}
+                  {isFetching ? "…" : rows.filter((r) => hasEmailValida(r.email)).length}
                 </p>
               </div>
               <div>
                 <p className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">Con cellulare</p>
                 <p className="text-xl font-semibold tabular-nums text-zinc-200">
-                  {isFetching ? "…" : rows.filter((r) => r.telefono).length}
+                  {isFetching ? "…" : rows.filter((r) => hasCellulare(r.telefono)).length}
                 </p>
               </div>
               <p className="pb-1 text-sm text-zinc-500">
