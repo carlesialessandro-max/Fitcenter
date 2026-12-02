@@ -198,7 +198,8 @@ export async function addSmshostingEmailBlacklist(emails: string[]): Promise<{ o
         const id = `${style.path}:${style.key}`
         if (seen.has(id) && style !== working) continue
         seen.add(id)
-        const params = style.key === "emails" ? { emails: part.join("\n") } : { email: part.join(",") }
+        const params: Record<string, string> =
+          style.key === "emails" ? { emails: part.join("\n") } : { email: part.join(",") }
         const out = await smshForm(style.path, "POST", params)
         last = `${out.status} ${out.body.slice(0, 120)}`
         if (blacklistAccepted(out.status)) {
