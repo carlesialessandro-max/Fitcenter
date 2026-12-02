@@ -11,7 +11,11 @@ import {
   type TipologiaCorsoRinnovo,
 } from "../services/scuola-nuoto-rinnovi.js"
 import { sendSms, isSmsConfigured, isSmsSandboxMode } from "../services/sms.js"
-import { isSmshostingEmailConfigured, sendCampagnaEmails } from "../services/smshosting-email.js"
+import {
+  addSmshostingEmailBlacklist,
+  isSmshostingEmailConfigured,
+  sendCampagnaEmails,
+} from "../services/smshosting-email.js"
 import { campagneMailBody } from "../lib/mail-campagne.js"
 import { attiviInviiStore, type AttiviInvioRecipient } from "../store/attivi-invii.js"
 import { mailBlacklistStore } from "../store/mail-blacklist.js"
@@ -219,6 +223,7 @@ export async function postScuolaNuotoRinnoviInvia(req: Request, res: Response) {
       }
       const emails = Array.from(byEmail.keys())
       if (!emails.length) return res.status(400).json({ message: "Nessuna email valida" })
+      await addSmshostingEmailBlacklist(mailBlacklistStore.list().map((r) => r.email))
       const campaign = campagneMailBody(req, text, false)
       const out = await sendCampagnaEmails({
         emails,
@@ -231,8 +236,9 @@ export async function postScuolaNuotoRinnoviInvia(req: Request, res: Response) {
       }
       for (const em of emails) {
         const row = out.results.get(em) ?? { sent: false, nota: "esito mancante" }
+        if (row.skipped) autoBlacklist.add(em)
         for (const r of byEmail.get(em) ?? []) {
-          mark(r, row.sent ? "sent" : "failed", r.email, row.nota)
+          mark(r, row.skipped ? "skipped" : row.sent ? "sent" : "failed", r.email, row.nota)
         }
       }
     } else {
@@ -264,8 +270,8 @@ export async function postScuolaNuotoRinnoviInvia(req: Request, res: Response) {
     if (autoBlacklist.size) {
       try {
         mailBlacklistStore.addMany([...autoBlacklist], {
-          source: "bounce",
-          note: "Casella inesistente (rifiuto SMTP all'invio)",
+          source: "smshosting",
+          note: "Già in blacklist SMSHosting",
           user: userLabel,
         })
       } catch {

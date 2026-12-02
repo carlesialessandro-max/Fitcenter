@@ -4,6 +4,10 @@ import { mailBlacklistStore, isMailAddrOk, normalizeMailAddr } from "../store/ma
 import { extractBounceEmails, isInvalidMailboxFromLogNote } from "../lib/mail-bounce.js"
 import { fetchMailboxBounceEmails, isImapConfigured } from "../services/mail-imap-bounces.js"
 import { attiviInviiStore } from "../store/attivi-invii.js"
+import {
+  addSmshostingEmailBlacklist,
+  removeSmshostingEmailBlacklist,
+} from "../services/smshosting-email.js"
 
 export async function postMailUnsubscribePublic(req: Request, res: Response) {
   try {
@@ -16,6 +20,7 @@ export async function postMailUnsubscribePublic(req: Request, res: Response) {
       source: "link",
       note: "Annulla iscrizione dal link in calce",
     })
+    await addSmshostingEmailBlacklist([row.email])
     return res.json({ ok: true, email: row.email })
   } catch (e) {
     const status = Number((e as { status?: number })?.status) || 500
@@ -42,6 +47,7 @@ export async function postMailBlacklist(req: Request, res: Response) {
       note: body.note,
       user: String(actor.username ?? actor.nome ?? "").trim() || "admin",
     })
+    await addSmshostingEmailBlacklist([row.email])
     return res.json({ ok: true, row })
   } catch (e) {
     const status = Number((e as { status?: number })?.status) || 500
@@ -114,6 +120,7 @@ export async function postMailBlacklistImport(req: Request, res: Response) {
         : "Bounce: casella inesistente",
       user,
     })
+    if (out.emails.length) await addSmshostingEmailBlacklist(out.emails)
     return res.json({ ok: true, ...out, found: collected.size, messages })
   } catch (e) {
     const status = Number((e as { status?: number })?.status) || 500
@@ -127,6 +134,7 @@ export async function deleteMailBlacklist(req: Request, res: Response) {
     if (!email) return res.status(400).json({ message: "Email mancante" })
     const ok = mailBlacklistStore.remove(email)
     if (!ok) return res.status(404).json({ message: "Indirizzo non in blacklist" })
+    await removeSmshostingEmailBlacklist(email)
     return res.json({ ok: true, email })
   } catch (e) {
     return res.status(500).json({ message: (e as Error).message })

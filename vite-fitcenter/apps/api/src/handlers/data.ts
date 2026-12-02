@@ -31,6 +31,7 @@ import type {
   DettaglioMeseResponse,
 } from "../types/gestionale.js"
 import {
+  addSmshostingEmailBlacklist,
   isSmshostingEmailConfigured,
   saveCampagnaLocandina,
   sendCampagnaEmails,
@@ -2408,6 +2409,7 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
         byEmail.set(k, list)
       }
       const emails = Array.from(byEmail.keys())
+      await addSmshostingEmailBlacklist(mailBlacklistStore.list().map((r) => r.email))
       if (emails.length === 0) {
         if (skipped > 0) {
           try {
@@ -2453,8 +2455,9 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
       }
       for (const em of emails) {
         const row = out.results.get(em) ?? { sent: false, nota: "esito mancante" }
+        if (row.skipped) autoBlacklist.add(em)
         for (const r of byEmail.get(em) ?? []) {
-          mark(r, row.sent ? "sent" : "failed", r.email, row.nota)
+          mark(r, row.skipped ? "skipped" : row.sent ? "sent" : "failed", r.email, row.nota)
         }
       }
     } else {
@@ -2503,8 +2506,8 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
     if (autoBlacklist.size) {
       try {
         mailBlacklistStore.addMany([...autoBlacklist], {
-          source: "bounce",
-          note: "Casella inesistente (rifiuto SMTP all'invio)",
+          source: "smshosting",
+          note: "Già in blacklist SMSHosting",
           user: userLabel,
         })
       } catch (e) {

@@ -3,7 +3,7 @@ import { readJson, writeJson } from "./persist.js"
 const FILE = "mail-blacklist.json"
 const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-export type MailBlacklistSource = "link" | "admin" | "reply" | "bounce"
+export type MailBlacklistSource = "link" | "admin" | "reply" | "bounce" | "smshosting"
 
 export type MailBlacklistEntry = {
   email: string

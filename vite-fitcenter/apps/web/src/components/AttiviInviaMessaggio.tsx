@@ -798,7 +798,7 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
               <p className="mt-1 text-[11px] text-zinc-500">
                 {channel === "sms"
                   ? `${text.length}/1000 caratteri · SMSHosting (un SMS per cellulare; non compare in «Campagne»)`
-                  : "Le email partono da SMSHosting, a pacchetti di 50, senza importare i contatti. In fondo c’è copyright e Annulla iscrizione. Chi è in blacklist viene saltato (Log invii)."}
+                  : "Le email partono da SMSHosting, a pacchetti di 50, senza importare i contatti. In fondo c’è copyright e Annulla iscrizione. Il click va in blacklist FitCenter e SMSHosting (Log invii)."}
               </p>
             </div>
 

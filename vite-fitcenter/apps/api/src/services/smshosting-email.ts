@@ -131,23 +131,22 @@ export function serveCampagnaLocandina(req: Request, res: Response) {
 
 async function smshForm(
   pathRel: string,
-  method: "GET" | "POST" | "PUT",
+  method: "GET" | "POST" | "PUT" | "DELETE",
   params?: Record<string, string>,
 ): Promise<{ ok: boolean; status: number; json: Record<string, unknown> | null; body: string }> {
   const creds = smshostingCredentials()
   if (!creds) return { ok: false, status: 0, json: null, body: "credenziali_mancanti" }
   const auth = Buffer.from(`${creds.user}:${creds.pass}`).toString("base64")
-  const url = method === "GET" && params
-    ? `${API_BASE}${pathRel}?${new URLSearchParams(params).toString()}`
-    : `${API_BASE}${pathRel}`
+  const qs = params ? `?${new URLSearchParams(params).toString()}` : ""
+  const url = method === "GET" || method === "DELETE" ? `${API_BASE}${pathRel}${qs}` : `${API_BASE}${pathRel}`
   const res = await fetch(url, {
     method,
     headers: {
       Authorization: `Basic ${auth}`,
       Accept: "application/json",
-      ...(method === "GET" ? {} : { "Content-Type": "application/x-www-form-urlencoded" }),
+      ...(method === "GET" || method === "DELETE" ? {} : { "Content-Type": "application/x-www-form-urlencoded" }),
     },
-    body: method === "GET" ? undefined : new URLSearchParams(params ?? {}).toString(),
+    body: method === "GET" || method === "DELETE" ? undefined : new URLSearchParams(params ?? {}).toString(),
     signal: AbortSignal.timeout(60_000),
   })
   const body = await res.text().catch(() => "")
@@ -158,6 +157,112 @@ async function smshForm(
     json = null
   }
   return { ok: res.ok, status: res.status, json, body }
+}
+
+type BlacklistAddStyle = { path: string; key: "emails" | "email" }
+let cachedBlacklistAdd: BlacklistAddStyle | null = null
+let cachedBlacklistDel: { path: string; byQuery: boolean } | null = null
+let blacklistProbeLogged = false
+
+function uniqueEmails(raw: string[]): string[] {
+  return [...new Set(raw.map((e) => e.trim().toLowerCase()).filter((e) => e.includes("@")))]
+}
+
+function blacklistAccepted(status: number): boolean {
+  return status === 200 || status === 201 || status === 204
+}
+
+const BLACKLIST_ADD_TRIES: BlacklistAddStyle[] = [
+  { path: "/email/blacklist", key: "emails" },
+  { path: "/email/blacklist", key: "email" },
+  { path: "/email/unsubscribed", key: "emails" },
+  { path: "/email/unsubscribed", key: "email" },
+  { path: "/blacklist/email", key: "emails" },
+]
+
+/** Inserisce gli indirizzi nella blacklist email SMSHosting (oltre a quella FitCenter). */
+export async function addSmshostingEmailBlacklist(emails: string[]): Promise<{ ok: boolean; detail?: string }> {
+  const list = uniqueEmails(emails)
+  if (!list.length) return { ok: true }
+  if (!isSmshostingEmailConfigured()) return { ok: false, detail: "SMSHosting non configurato" }
+  try {
+    const styles = cachedBlacklistAdd ? [cachedBlacklistAdd, ...BLACKLIST_ADD_TRIES] : BLACKLIST_ADD_TRIES
+    const seen = new Set<string>()
+    let last = ""
+    let working: BlacklistAddStyle | null = cachedBlacklistAdd
+    for (let i = 0; i < list.length; i += 100) {
+      const part = list.slice(i, i + 100)
+      let partOk = false
+      const order = working ? [working, ...BLACKLIST_ADD_TRIES] : styles
+      for (const style of order) {
+        const id = `${style.path}:${style.key}`
+        if (seen.has(id) && style !== working) continue
+        seen.add(id)
+        const params = style.key === "emails" ? { emails: part.join("\n") } : { email: part.join(",") }
+        const out = await smshForm(style.path, "POST", params)
+        last = `${out.status} ${out.body.slice(0, 120)}`
+        if (blacklistAccepted(out.status)) {
+          working = style
+          cachedBlacklistAdd = style
+          partOk = true
+          if (!blacklistProbeLogged) {
+            console.log("[EMAIL][SMSHOSTING-BLACKLIST] add ok", style.path, style.key, part.length)
+            blacklistProbeLogged = true
+          }
+          break
+        }
+        if (out.status === 401) {
+          return { ok: false, detail: describeSmshostingEmailError(out.status, out.json, out.body) }
+        }
+      }
+      if (!partOk) {
+        console.log("[EMAIL][SMSHOSTING-BLACKLIST] add fallito", part[0], last.slice(0, 160))
+        return { ok: false, detail: last.slice(0, 180) }
+      }
+    }
+    return { ok: true }
+  } catch (e) {
+    const msg = (e as Error)?.message ?? String(e)
+    console.log("[EMAIL][SMSHOSTING-BLACKLIST] add errore", msg.slice(0, 160))
+    return { ok: false, detail: msg.slice(0, 180) }
+  }
+}
+
+/** Toglie un indirizzo dalla blacklist email SMSHosting (Riabilita in Log invii). */
+export async function removeSmshostingEmailBlacklist(email: string): Promise<{ ok: boolean; detail?: string }> {
+  const dest = email.trim().toLowerCase()
+  if (!dest.includes("@")) return { ok: false, detail: "email non valida" }
+  if (!isSmshostingEmailConfigured()) return { ok: false, detail: "SMSHosting non configurato" }
+  try {
+    const tries: { path: string; byQuery: boolean }[] = cachedBlacklistDel
+      ? [cachedBlacklistDel]
+      : [
+          { path: "/email/blacklist", byQuery: true },
+          { path: `/email/blacklist/${encodeURIComponent(dest)}`, byQuery: false },
+          { path: "/email/unsubscribed", byQuery: true },
+          { path: "/blacklist/email", byQuery: true },
+        ]
+    let last = ""
+    for (const style of tries) {
+      const out = await smshForm(style.path, "DELETE", style.byQuery ? { email: dest } : undefined)
+      last = `${out.status} ${out.body.slice(0, 80)}`
+      if (blacklistAccepted(out.status)) {
+        cachedBlacklistDel = style
+        return { ok: true }
+      }
+    }
+    console.log("[EMAIL][SMSHOSTING-BLACKLIST] remove fallito", dest, last.slice(0, 160))
+    return { ok: false, detail: last.slice(0, 180) }
+  } catch (e) {
+    const msg = (e as Error)?.message ?? String(e)
+    console.log("[EMAIL][SMSHOSTING-BLACKLIST] remove errore", msg.slice(0, 160))
+    return { ok: false, detail: msg.slice(0, 180) }
+  }
+}
+
+function isSmshostingBlacklistStatus(status: string, detail: string): boolean {
+  const raw = `${status} ${detail}`.toUpperCase()
+  return raw.includes("BLACKLIST") || raw.includes("UNSUBSCRIB") || raw.includes("DISISCRIT")
 }
 
 type TemplateRow = { id: string; title: string }
@@ -212,7 +317,7 @@ function sleepMs(ms: number) {
   return new Promise((r) => setTimeout(r, ms))
 }
 
-export type CampagnaEmailDest = { sent: boolean; nota: string }
+export type CampagnaEmailDest = { sent: boolean; skipped?: boolean; nota: string }
 
 export async function sendCampagnaEmails(input: {
   emails: string[]
@@ -274,14 +379,23 @@ export async function sendCampagnaEmails(input: {
         const st = String(row.status ?? "").toUpperCase()
         if (to) byTo.set(to, st)
       }
+      const detailByTo = new Map<string, string>()
+      for (const row of rows) {
+        const to = String(row.to ?? "").trim().toLowerCase()
+        const det = String(row.statusDetail ?? row.detail ?? "").trim()
+        if (to && det) detailByTo.set(to, det)
+      }
       for (const e of chunk) {
-        const st = byTo.get(e)
-        if (st === "NOT_INSERTED" || st === "ERROR") {
-          results.set(e, { sent: false, nota: st })
+        const st = byTo.get(e) ?? ""
+        const det = detailByTo.get(e) ?? ""
+        if (isSmshostingBlacklistStatus(st, det)) {
+          results.set(e, { sent: false, skipped: true, nota: "Blacklist SMSHosting" })
+        } else if (st === "NOT_INSERTED" || st === "ERROR") {
+          results.set(e, { sent: false, nota: det || st })
         } else if (st === "INSERTED" || st === "SANDBOX" || inserted > 0 || out.ok) {
           results.set(e, { sent: true, nota: "SMSHosting ha accettato" })
         } else {
-          results.set(e, { sent: false, nota: "not_inserted" })
+          results.set(e, { sent: false, nota: det || "not_inserted" })
         }
       }
     }

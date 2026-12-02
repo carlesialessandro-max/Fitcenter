@@ -223,12 +223,11 @@ export function AttiviInviiLog({ onClose }: { onClose?: () => void }) {
       <div className="border-b border-zinc-800 px-4 py-3">
         <h3 className="text-sm font-semibold text-zinc-100">Blacklist — Annulla iscrizione</h3>
         <p className="mt-1 text-xs text-zinc-500">
-          Chi clicca Annulla iscrizione entra da solo. In blacklist vanno solo le caselle inesistenti, non gli indirizzi
-          validi. <span className="text-zinc-400">Bounce</span>: Gmail/Libero hanno accettato e poi rimandato «questa
-          casella non esiste» (550) — usa il bottone giallo (legge anche Posta eliminata e spam, così il desk può
-          svuotare INBOX). <span className="text-zinc-400">NON inviati</span>: il nostro server non ha consegnato; può
-          essere casella morta oppure un intoppo. Il bottone del log prende solo le caselle inesistenti. I prossimi
-          invii saltano chi è in lista.
+          Chi clicca Annulla iscrizione entra da solo in FitCenter e nella blacklist email di SMSHosting. Bounce e
+          disiscritti già su SMSHosting vengono saltati all’invio. In blacklist FitCenter vanno anche le caselle
+          inesistenti, non gli indirizzi validi. <span className="text-zinc-400">Bounce</span>: Gmail/Libero hanno
+          accettato e poi rimandato «questa casella non esiste» (550) — usa il bottone giallo (legge anche Posta
+          eliminata e spam, così il desk può svuotare INBOX). I prossimi invii saltano chi è in lista.
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           <button
@@ -351,7 +350,9 @@ export function AttiviInviiLog({ onClose }: { onClose?: () => void }) {
                           ? "Risposta"
                           : r.source === "bounce"
                             ? "Bounce"
-                            : r.user || "Admin"}
+                            : r.source === "smshosting"
+                              ? "SMSHosting"
+                              : r.user || "Admin"}
                     </td>
                     <td className="px-2 py-1.5 text-zinc-500">{r.note ?? "—"}</td>
                     <td className="px-2 py-1.5 text-right">
