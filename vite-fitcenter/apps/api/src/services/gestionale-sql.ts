@@ -8397,6 +8397,10 @@ function corsoPrenotazioneTitoloRaw(raw: Record<string, unknown>): string {
 /** Titoli fuori da FITNESS/H2O: scuola nuoto, danza, spa, tesseramenti, prove. Non escludere corsi acqua/terra attivi. */
 function isCorsoPaginaCorsiTitleExcluded(t: string): boolean {
   if (!t) return false
+  // H2O attivi = ACQUA BELT/BIKE/GYM/…, GESTANTI, NUOTO ADULTI. Acquaticità/AQ è scuola nuoto, non elenco Corsi.
+  if (/ACQUATICIT/.test(t)) return true
+  if (/^AQ(\s|$)/.test(t)) return true
+  if (/\b0\s*[-–\/]\s*12\b/.test(t)) return true
   if (t.includes("SCUOLA NUOTO") || t.includes("SCUOLANUOTO")) return true
   if (t.includes("AGONISMO")) return true
   if (t.includes("BISETTIMANALE") || t.includes("TRISETTIMANALE")) return true
@@ -8407,7 +8411,6 @@ function isCorsoPaginaCorsiTitleExcluded(t: string): boolean {
   if (/\bLIV\.?\s*[A-G]\b/.test(t) || /\bLI\.\s*[A-G]\b/.test(t)) return true
   if (/\b\d{1,2}\s*[-–\/]\s*\d{1,2}\s*ANNI\b/.test(t)) return true
   if (/\b(BIMBI|BAMBINI|PROPEDEUTICA|KIDS|ESORDIENTI|7-10 ANNI|5-7 ANNI|3-5 ANNI)\b/.test(t)) return true
-  if (/\bSBARRA\b/.test(t)) return true
   if (/\b(JU-?JITSU|JU\s*-?\s*JITSU|SQUADRA|APP\.?\s*TO|APPUNTAMENTI?)\b/.test(t)) return true
   if (/\bUISP\b/.test(t)) return true
   if (/\bPROVA\b/.test(t) || t === "PROVE") return true
@@ -8592,7 +8595,8 @@ function buildPrenotazioniLezioniVuoteSql(
   const catOk = cat
     ? `(${cat} IN (N'FITNESS', N'H2O', N'H20') OR ${cat} LIKE N'%FITNESS%' OR ${cat} LIKE N'%H2O%' OR ${cat} LIKE N'%H20%')`
     : null
-  const titleH2o = `(${n} LIKE N'%H2O%' OR ${n} LIKE N'%ACQUA%' OR ${n} LIKE N'%AQUA%' OR ${n} LIKE N'%NUOTO ADULTI%' OR ${n} LIKE N'%GESTANTI%')`
+  // "ACQUA " (con spazio) = ACQUA BELT/GYM/TABATA… Non "%ACQUA%" altrimenti entra ACQUATICITA.
+  const titleH2o = `(${n} LIKE N'%H2O%' OR ${n} LIKE N'ACQUA %' OR ${n} LIKE N'% ACQUA %' OR ${n} LIKE N'AQUA %' OR ${n} LIKE N'%NUOTO ADULTI%' OR ${n} LIKE N'%GESTANTI%')`
   const titleFitness = `(${n} LIKE N'%FITNESS%')`
   const catalogTitles = [...(corsiFitnessH2oCatalog?.titles ?? [])].slice(0, 80)
   const catalogOk =
@@ -8630,7 +8634,9 @@ function buildPrenotazioniLezioniVuoteSql(
     `${n} NOT LIKE N'SAB.%'`,
     `${n} NOT LIKE N'DOM.%'`,
     `${n} NOT LIKE N'%ANNI%'`,
-    `${n} NOT LIKE N'%SBARRA%'`,
+    `${n} NOT LIKE N'%ACQUATICIT%'`,
+    `${n} NOT LIKE N'AQ'`,
+    `${n} NOT LIKE N'AQ %'`,
     `${n} NOT LIKE N'SPA %'`,
   ]
 }

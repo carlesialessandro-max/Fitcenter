@@ -122,13 +122,15 @@ function isCorsoTitoloNonAttivo(servizio: string): boolean {
   if (!t) return false
   if (/\bUISP\b/.test(t) || /\bAPPUNTAMENTI?\b/.test(t)) return true
   if (/\bESORDIENTI\b/.test(t)) return true
+  if (/ACQUATICIT/.test(t)) return true
+  if (/^AQ(\s|$)/.test(t)) return true
+  if (/\b0\s*[-–\/]\s*12\b/.test(t)) return true
   if (t.includes("SCUOLA NUOTO") || t.includes("SCUOLANUOTO")) return true
   if (/\b(LUNEDI|MARTEDI|MERCOLEDI|GIOVEDI|VENERDI|SABATO|DOMENICA)\b/.test(t)) return true
   if (/\b(LUN|MART?|MERC?|GIOV?|VEN|SAB|DOM)\.?\s*\d/.test(t)) return true
   if (/\d{1,2}[.,:]\d{2}.*\b(LUN|MART?|MERC?|GIOV?|VEN|SAB|DOM)\b/.test(t)) return true
   if (/\bLIV\.?\s*[A-G]\b/.test(t) || /\bLI\.\s*[A-G]\b/.test(t)) return true
   if (/\b\d{1,2}\s*[-–\/]\s*\d{1,2}\s*ANNI\b/.test(t)) return true
-  if (/\bSBARRA\b/.test(t)) return true
   if (/\bSPA\b/.test(t) && !/\bSPARTAN\b/.test(t)) return true
   if (/\bCOUNTRY\s*DANCE\b/.test(t)) return true
   if (/\bDANZA\b/.test(t) && !/\bZUMBA\b/.test(t)) return true
