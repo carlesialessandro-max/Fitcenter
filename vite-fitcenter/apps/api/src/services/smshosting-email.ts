@@ -7,6 +7,8 @@ import { getDataDir } from "../store/persist.js"
 
 const API_BASE = "https://api.smshosting.it/rest/api"
 const TEMPLATE_TITLE = "FitCenter CRM"
+const TEMPLATE_SETUP_MSG =
+  "Crea in SMSHosting il modello «FitCenter CRM»: Campagne → Modelli → Modelli email → Carica codice HTML. Nome esatto: FitCenter CRM. Nel file HTML metti solo {{{f_s_html}}} poi rifai Invia prova."
 const CHUNK = 50
 const LOCANDINE_DIR = "campagne-locandine"
 const FILE_OK = /^[a-zA-Z0-9_-]+\.(jpe?g|png|webp|gif)$/i
@@ -52,6 +54,9 @@ export function describeSmshostingEmailError(
     raw.includes("UNAUTHORIZED")
   ) {
     return "SMSHosting ha rifiutato le API Email (401). In cloud.smshosting.it apri Sviluppatori → Gestione API REST: controlla AUTH_KEY e AUTH_SECRET e verifica che le API Email siano abilitate (oltre agli SMS)."
+  }
+  if (code.includes("BAD_TEMPLATEID") || raw.includes("BAD_TEMPLATEID")) {
+    return TEMPLATE_SETUP_MSG
   }
   const msg = String(json?.errorMsg ?? json?.message ?? body ?? "").trim()
   if (msg) return msg.slice(0, 280)
@@ -331,6 +336,13 @@ function isSmshostingBlacklistStatus(status: string, detail: string): boolean {
 
 type TemplateRow = { id: string; title: string }
 
+/** SMSHosting templateId è un intero. ID non numerici (create API finta) danno BAD_TEMPLATEID. */
+function numericTemplateId(v: unknown): string {
+  if (typeof v === "number" && Number.isFinite(v) && v > 0) return String(Math.trunc(v))
+  const s = String(v ?? "").trim()
+  return /^\d+$/.test(s) ? s : ""
+}
+
 function asTemplates(raw: Record<string, unknown> | null): TemplateRow[] {
   if (!raw) return []
   const nested = (raw.emailTemplatesResult as Record<string, unknown> | undefined)?.templates
@@ -339,46 +351,42 @@ function asTemplates(raw: Record<string, unknown> | null): TemplateRow[] {
   for (const item of list) {
     if (!item || typeof item !== "object") continue
     const o = item as Record<string, unknown>
-    const id = String(o.id ?? "").trim()
+    const id = numericTemplateId(o.id ?? o.templateId)
     const title = String(o.title ?? o.name ?? "").trim()
     if (id) out.push({ id, title })
   }
   return out
 }
 
-function templateIdFromCreate(json: Record<string, unknown> | null): string {
-  if (!json) return ""
-  const nested = json.template as Record<string, unknown> | undefined
-  return String(json.id ?? nested?.id ?? "").trim()
+async function listEmailTemplates(): Promise<TemplateRow[]> {
+  const listed = await smshForm("/email/template/list", "GET", { offset: "0", limit: "50" })
+  return asTemplates(listed.json)
+}
+
+async function findFitCenterTemplateId(): Promise<string | null> {
+  const rows = await listEmailTemplates()
+  const named = rows.find((t) => t.title.toLowerCase() === TEMPLATE_TITLE.toLowerCase())
+  return named?.id ?? null
 }
 
 /**
- * SMSHosting spedisce il corpo del template, non il campo `html`.
- * Usiamo solo «FitCenter CRM» aggiornato col messaggio attuale.
- * Mai il primo template della lista (è una campagna in console, es. Black Friday).
+ * /email/send esige templateId di un modello in console. Non esiste create ufficiale:
+ * POST/PUT sono best-effort. Mai il primo della lista (Black Friday) e mai senza ID.
  */
 async function ensureFitCenterTemplate(html: string): Promise<string | null> {
-  const listed = await smshForm("/email/template/list", "GET", { offset: "0", limit: "50" })
-  const rows = asTemplates(listed.json)
-  const named = rows.find((t) => t.title.toLowerCase() === TEMPLATE_TITLE.toLowerCase())
-  if (named) {
-    const ok = await pushTemplateHtml(named.id, html)
-    if (!ok) {
-      console.log("[EMAIL][SMSHOSTING] template FitCenter CRM non aggiornato, invio senza templateId")
-      return null
-    }
-    return named.id
+  let id = await findFitCenterTemplateId()
+  if (!id) {
+    const created = await smshForm("/email/template", "POST", {
+      title: TEMPLATE_TITLE,
+      contentType: "HTML",
+      html: "{{{f_s_html}}}",
+    })
+    console.log("[EMAIL][SMSHOSTING] create template", created.status, created.body.slice(0, 160))
+    id = await findFitCenterTemplateId()
   }
-  const created = await smshForm("/email/template", "POST", {
-    title: TEMPLATE_TITLE,
-    contentType: "HTML",
-    html,
-  })
-  const id = templateIdFromCreate(created.json)
-  if (!created.ok || !id) {
-    console.log("[EMAIL][SMSHOSTING] template FitCenter CRM non creato", created.status, created.body.slice(0, 160))
-    return null
-  }
+  if (!id) return null
+  const putOk = await pushTemplateHtml(id, html)
+  console.log("[EMAIL][SMSHOSTING] template", id, putOk ? "html aggiornato" : "uso {{{f_s_html}}}")
   return id
 }
 
@@ -420,6 +428,11 @@ export async function sendCampagnaEmails(input: {
   const fromName = env("SMSHOSTING_EMAIL_FROM_NAME") ?? "H2Sport"
   const sandbox = env("SMSHOSTING_EMAIL_SANDBOX") === "true"
   const templateId = await ensureFitCenterTemplate(input.html)
+  if (!templateId) {
+    for (const e of emails) results.set(e, { sent: false, nota: TEMPLATE_SETUP_MSG })
+    errors.push(TEMPLATE_SETUP_MSG)
+    return { results, errors }
+  }
 
   for (let i = 0; i < emails.length; i += CHUNK) {
     const chunk = emails.slice(i, i + CHUNK)
@@ -433,8 +446,8 @@ export async function sendCampagnaEmails(input: {
       enableOpenTracking: "true",
       enableLinkTracking: "true",
       html: input.html,
+      templateId,
     }
-    if (templateId) params.templateId = templateId
     if (sandbox) params.sandbox = "true"
 
     const out = await smshForm("/email/send", "POST", params)
