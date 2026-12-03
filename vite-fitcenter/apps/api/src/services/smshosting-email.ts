@@ -7,17 +7,9 @@ import { getDataDir } from "../store/persist.js"
 
 const API_BASE = "https://api.smshosting.it/rest/api"
 const TEMPLATE_TITLE = "FitCenter CRM"
-/** SMSHosting sostituisce ${f_s_...}, non {{{...}}} (quello arriva letterale in Gmail). */
-const TEMPLATE_WRAPPER_HTML = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#111;max-width:600px;margin:0 auto;">
-<p style="\${f_s_imgstyle}"><a href="\${f_s_link}" target="_blank" rel="noopener noreferrer"><img src="\${f_s_img}" alt="" width="560" style="max-width:100%;width:100%;height:auto;border:0;display:block;border-radius:8px;" /></a></p>
-<div style="white-space:pre-wrap;">\${f_s_testo}</div>
-<div style="margin-top:28px;padding-top:16px;border-top:1px solid #ddd;font-size:12px;line-height:1.45;color:#555;">
-<p style="margin:0 0 10px;">Copyright © 2023 Aqua Sport SSD a.r.l. P.IVA 01850030477. Tutti i diritti riservati.</p>
-<p style="margin:12px 0;"><a href="\${f_s_unsub}" style="color:#0b5cab;font-weight:bold;text-decoration:underline;">Annulla Iscrizione</a></p>
-</div>
-</div>`
+const TEMPLATE_SEND_TITLE = "FitCenter CRM invio"
 const TEMPLATE_SETUP_MSG =
-  "Manca il modello SMSHosting «FitCenter CRM». Carica il file fitcenter-crm-template.html (segnaposto ${f_s_testo}, non {{{f_s_testo}}})."
+  "SMSHosting non ha un modello HTML per l'invio. In console deve esistere «FitCenter CRM»; FitCenter crea «FitCenter CRM invio» con il testo della campagna."
 const CHUNK = 50
 const LOCANDINE_DIR = "campagne-locandine"
 const FILE_OK = /^[a-zA-Z0-9_-]+\.(jpe?g|png|webp|gif)$/i
@@ -236,6 +228,39 @@ async function smshForm(
   return { ok: res.ok, status: res.status, json, body }
 }
 
+async function smshMultipart(
+  pathRel: string,
+  method: "POST" | "PUT",
+  fields: Record<string, string>,
+  file?: { field: string; filename: string; bytes: Uint8Array; type: string },
+): Promise<{ ok: boolean; status: number; json: Record<string, unknown> | null; body: string }> {
+  const creds = smshostingCredentials()
+  if (!creds) return { ok: false, status: 0, json: null, body: "credenziali_mancanti" }
+  const auth = Buffer.from(`${creds.user}:${creds.pass}`).toString("base64")
+  const form = new FormData()
+  for (const [k, v] of Object.entries(fields)) form.append(k, v)
+  if (file) {
+    form.append(file.field, new Blob([file.bytes], { type: file.type }), file.filename)
+  }
+  const res = await fetch(`${API_BASE}${pathRel}`, {
+    method,
+    headers: {
+      Authorization: `Basic ${auth}`,
+      Accept: "application/json",
+    },
+    body: form,
+    signal: AbortSignal.timeout(60_000),
+  })
+  const body = await res.text().catch(() => "")
+  let json: Record<string, unknown> | null = null
+  try {
+    json = body ? (JSON.parse(body) as Record<string, unknown>) : null
+  } catch {
+    json = null
+  }
+  return { ok: res.ok, status: res.status, json, body }
+}
+
 type BlacklistAddStyle = { path: string; key: "emails" | "email" }
 let cachedBlacklistAdd: BlacklistAddStyle | null = null
 let cachedBlacklistDel: { path: string; byQuery: boolean } | null = null
@@ -383,50 +408,87 @@ function asTemplateDocument(inner: string): string {
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:16px;background:#fff;">${inner}</body></html>`
 }
 
-function readTemplateHtml(json: Record<string, unknown> | null): string {
-  if (!json) return ""
-  const nested = (json.emailTemplate ?? json.template ?? json) as Record<string, unknown>
-  return String(nested.html ?? nested.content ?? json.html ?? json.content ?? "")
+function htmlFile(html: string): { field: string; filename: string; bytes: Uint8Array; type: string } {
+  return {
+    field: "file",
+    filename: "fitcenter-crm.html",
+    bytes: new TextEncoder().encode(html),
+    type: "text/html;charset=utf-8",
+  }
+}
+
+async function findTemplateIdByTitle(title: string): Promise<string | null> {
+  const rows = await listEmailTemplates()
+  const named = rows.find((t) => t.title.toLowerCase() === title.toLowerCase())
+  return named?.id ?? null
+}
+
+async function createHtmlTemplate(title: string, html: string): Promise<string | null> {
+  const fields = { title, name: title, contentType: "HTML", html }
+  const fileTries: { field: string; path: string; method: "POST" | "PUT" }[] = [
+    { field: "file", path: "/email/template", method: "POST" },
+    { field: "htmlFile", path: "/email/template", method: "POST" },
+    { field: "html", path: "/email/template", method: "POST" },
+  ]
+  for (const t of fileTries) {
+    const out = await smshMultipart(t.path, t.method, fields, { ...htmlFile(html), field: t.field })
+    console.log("[EMAIL][SMSHOSTING] create multipart", t.field, out.status, out.body.slice(0, 120))
+    const id = numericTemplateId(out.json?.id ?? (out.json?.template as Record<string, unknown> | undefined)?.id)
+    if (id) return id
+    const listed = await findTemplateIdByTitle(title)
+    if (listed) return listed
+  }
+  const posted = await smshForm("/email/template", "POST", fields)
+  console.log("[EMAIL][SMSHOSTING] create form", posted.status, posted.body.slice(0, 120))
+  const id = numericTemplateId(posted.json?.id ?? (posted.json?.template as Record<string, unknown> | undefined)?.id)
+  if (id) return id
+  return findTemplateIdByTitle(title)
+}
+
+async function replaceHtmlTemplate(templateId: string, title: string, html: string): Promise<boolean> {
+  const fields = { title, name: title, contentType: "HTML", html, id: templateId }
+  const paths = [
+    `/email/template/${encodeURIComponent(templateId)}`,
+    "/email/template",
+  ]
+  for (const p of paths) {
+    for (const field of ["file", "htmlFile"] as const) {
+      const out = await smshMultipart(p, p === "/email/template" ? "POST" : "PUT", fields, {
+        ...htmlFile(html),
+        field,
+      })
+      if (out.ok || out.status === 204) {
+        console.log("[EMAIL][SMSHOSTING] upload html ok", p, field, out.status)
+        return true
+      }
+      console.log("[EMAIL][SMSHOSTING] upload html", p, field, out.status, out.body.slice(0, 80))
+    }
+    const form = await smshForm(p, p === "/email/template" ? "POST" : "PUT", fields)
+    if (form.ok || form.status === 204) return true
+  }
+  return false
 }
 
 /**
- * /email/send spedisce il HTML del modello in console.
- * Prima dell'invio ci scriviamo la campagna; i ${f_s_*} restano di riserva.
+ * Crea/sostituisce un modello HTML con il corpo della campagna.
+ * PUT sul modello in console non tiene l'HTML (in Gmail resta ${f_s_testo}).
  */
 async function ensureFitCenterTemplate(campaignHtml: string): Promise<string | null> {
-  let id = await findFitCenterTemplateId()
-  if (!id) {
-    const created = await smshForm("/email/template", "POST", {
-      title: TEMPLATE_TITLE,
-      contentType: "HTML",
-      html: TEMPLATE_WRAPPER_HTML,
-    })
-    console.log("[EMAIL][SMSHOSTING] create template", created.status, created.body.slice(0, 160))
-    id = await findFitCenterTemplateId()
-  }
-  if (!id) return null
   const doc = asTemplateDocument(campaignHtml)
-  const putOk = await pushTemplateHtml(id, doc)
-  const stored = readTemplateHtml((await smshForm(`/email/template/${encodeURIComponent(id)}`, "GET")).json)
-  const marker = campaignHtml.replace(/\s+/g, " ").trim().slice(40, 70)
-  const storedOk = Boolean(marker) && stored.replace(/\s+/g, " ").includes(marker)
-  console.log("[EMAIL][SMSHOSTING] template", id, "put", putOk, "storedLen", stored.length, "match", storedOk)
-  return id
-}
-
-async function pushTemplateHtml(templateId: string, html: string): Promise<boolean> {
-  const payload = { title: TEMPLATE_TITLE, name: TEMPLATE_TITLE, contentType: "HTML", html }
-  const tries: { path: string; method: "PUT" | "POST"; params: Record<string, string> }[] = [
-    { path: `/email/template/${encodeURIComponent(templateId)}`, method: "PUT", params: payload },
-    { path: "/email/template", method: "POST", params: { ...payload, id: templateId } },
-    { path: `/email/template/${encodeURIComponent(templateId)}`, method: "PUT", params: { ...payload, content: html } },
-  ]
-  for (const t of tries) {
-    const out = await smshForm(t.path, t.method, t.params)
-    if (out.ok || out.status === 204) return true
-    console.log("[EMAIL][SMSHOSTING] push html", t.method, t.path, out.status, out.body.slice(0, 80))
+  const sendId = await findTemplateIdByTitle(TEMPLATE_SEND_TITLE)
+  if (sendId) {
+    const replaced = await replaceHtmlTemplate(sendId, TEMPLATE_SEND_TITLE, doc)
+    if (replaced) return sendId
+    await smshForm(`/email/template/${encodeURIComponent(sendId)}`, "DELETE")
   }
-  return false
+  const created = await createHtmlTemplate(TEMPLATE_SEND_TITLE, doc)
+  if (created) return created
+  const named = await findFitCenterTemplateId()
+  if (named) {
+    const replaced = await replaceHtmlTemplate(named, TEMPLATE_TITLE, doc)
+    if (replaced) return named
+  }
+  return named
 }
 
 function previewText(text: string): string {
@@ -468,6 +530,7 @@ export async function sendCampagnaEmails(input: {
     errors.push(TEMPLATE_SETUP_MSG)
     return { results, errors }
   }
+  console.log("[EMAIL][SMSHOSTING] send templateId", templateId)
 
   const img = String(input.imageUrl ?? "").trim()
   const link = String(input.linkUrl ?? "").trim() || "https://h2sport.it"
@@ -479,8 +542,9 @@ export async function sendCampagnaEmails(input: {
     const toJson = JSON.stringify(
       chunk.map((to) => ({
         to,
+        f_s_nome: testo,
         f_s_testo: testo,
-        f_s_img: img || "https://crm.h2sport.it/favicon.ico",
+        f_s_img: img,
         f_s_link: link,
         f_s_unsub: unsub,
         f_s_imgstyle: img ? "margin:0 0 20px;" : "display:none;margin:0;",
@@ -494,7 +558,13 @@ export async function sendCampagnaEmails(input: {
       subjectPreviewText: previewText(testo || input.text),
       enableOpenTracking: "true",
       enableLinkTracking: "true",
+      html: input.html,
       templateId,
+      f_s_testo: testo,
+      f_s_nome: testo,
+      f_s_img: img,
+      f_s_link: link,
+      f_s_unsub: unsub,
     }
     if (sandbox) params.sandbox = "true"
 
