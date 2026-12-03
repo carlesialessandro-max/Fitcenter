@@ -232,7 +232,7 @@ async function smshMultipart(
   pathRel: string,
   method: "POST" | "PUT",
   fields: Record<string, string>,
-  file?: { field: string; filename: string; bytes: Uint8Array; type: string },
+  file?: { field: string; filename: string; html: string; type: string },
 ): Promise<{ ok: boolean; status: number; json: Record<string, unknown> | null; body: string }> {
   const creds = smshostingCredentials()
   if (!creds) return { ok: false, status: 0, json: null, body: "credenziali_mancanti" }
@@ -240,7 +240,7 @@ async function smshMultipart(
   const form = new FormData()
   for (const [k, v] of Object.entries(fields)) form.append(k, v)
   if (file) {
-    form.append(file.field, new Blob([file.bytes], { type: file.type }), file.filename)
+    form.append(file.field, new Blob([file.html], { type: file.type }), file.filename)
   }
   const res = await fetch(`${API_BASE}${pathRel}`, {
     method,
@@ -408,11 +408,11 @@ function asTemplateDocument(inner: string): string {
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:16px;background:#fff;">${inner}</body></html>`
 }
 
-function htmlFile(html: string): { field: string; filename: string; bytes: Uint8Array; type: string } {
+function htmlFile(html: string): { field: string; filename: string; html: string; type: string } {
   return {
     field: "file",
     filename: "fitcenter-crm.html",
-    bytes: new TextEncoder().encode(html),
+    html,
     type: "text/html;charset=utf-8",
   }
 }
