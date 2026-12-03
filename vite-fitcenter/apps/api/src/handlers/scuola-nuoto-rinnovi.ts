@@ -234,6 +234,8 @@ export async function postScuolaNuotoRinnoviInvia(req: Request, res: Response) {
         subject,
         html: campaign.html,
         text: campaign.text,
+        bodyText: text,
+        unsubUrl: campaign.unsubUrl,
       })
       for (const det of out.errors) {
         if (errors.length < 8) errors.push(det)

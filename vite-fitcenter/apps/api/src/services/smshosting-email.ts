@@ -7,8 +7,17 @@ import { getDataDir } from "../store/persist.js"
 
 const API_BASE = "https://api.smshosting.it/rest/api"
 const TEMPLATE_TITLE = "FitCenter CRM"
+/** Layout fisso in SMSHosting: i campi f_s_* sono testi/URL corti, non l'HTML intero (quello arriva vuoto). */
+const TEMPLATE_WRAPPER_HTML = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#111;max-width:600px;margin:0 auto;">
+<p style="{{{f_s_imgstyle}}}"><a href="{{{f_s_link}}}" target="_blank" rel="noopener noreferrer"><img src="{{{f_s_img}}}" alt="" width="560" style="max-width:100%;width:100%;height:auto;border:0;display:block;border-radius:8px;" /></a></p>
+<div style="white-space:pre-wrap;">{{{f_s_testo}}}</div>
+<div style="margin-top:28px;padding-top:16px;border-top:1px solid #ddd;font-size:12px;line-height:1.45;color:#555;">
+<p style="margin:0 0 10px;">Copyright © 2023 Aqua Sport SSD a.r.l. P.IVA 01850030477. Tutti i diritti riservati.</p>
+<p style="margin:12px 0;"><a href="{{{f_s_unsub}}}" style="color:#0b5cab;font-weight:bold;text-decoration:underline;">Annulla Iscrizione</a></p>
+</div>
+</div>`
 const TEMPLATE_SETUP_MSG =
-  "Crea in SMSHosting il modello «FitCenter CRM»: Campagne → Modelli → Modelli email → Carica codice HTML. Nome esatto: FitCenter CRM. Nel file HTML metti solo {{{f_s_html}}} poi rifai Invia prova."
+  "Nel modello SMSHosting «FitCenter CRM» il riquadro è vuoto: non caricare un .txt. Salva un file .html con il layout FitCenter (locandina + testo) oppure incolla il codice nel riquadro bianco, premi Salva e poi Ho finito, prosegui."
 const CHUNK = 50
 const LOCANDINE_DIR = "campagne-locandine"
 const FILE_OK = /^[a-zA-Z0-9_-]+\.(jpe?g|png|webp|gif)$/i
@@ -370,32 +379,32 @@ async function findFitCenterTemplateId(): Promise<string | null> {
 }
 
 /**
- * /email/send esige templateId di un modello in console. Non esiste create ufficiale:
- * POST/PUT sono best-effort. Mai il primo della lista (Black Friday) e mai senza ID.
+ * /email/send esige templateId di un modello in console.
+ * Scriviamo solo il layout con {{{f_s_testo}}} / {{{f_s_img}}} (campi corti).
  */
-async function ensureFitCenterTemplate(html: string): Promise<string | null> {
+async function ensureFitCenterTemplate(): Promise<string | null> {
   let id = await findFitCenterTemplateId()
   if (!id) {
     const created = await smshForm("/email/template", "POST", {
       title: TEMPLATE_TITLE,
       contentType: "HTML",
-      html: "{{{f_s_html}}}",
+      html: TEMPLATE_WRAPPER_HTML,
     })
     console.log("[EMAIL][SMSHOSTING] create template", created.status, created.body.slice(0, 160))
     id = await findFitCenterTemplateId()
   }
   if (!id) return null
-  const putOk = await pushTemplateHtml(id, html)
-  console.log("[EMAIL][SMSHOSTING] template", id, putOk ? "html aggiornato" : "uso {{{f_s_html}}}")
+  const putOk = await pushTemplateHtml(id, TEMPLATE_WRAPPER_HTML)
+  console.log("[EMAIL][SMSHOSTING] template", id, putOk ? "layout aggiornato" : "usa layout in console")
   return id
 }
 
 async function pushTemplateHtml(templateId: string, html: string): Promise<boolean> {
-  const payload = { title: TEMPLATE_TITLE, contentType: "HTML", html }
+  const payload = { title: TEMPLATE_TITLE, name: TEMPLATE_TITLE, contentType: "HTML", html }
   const put = await smshForm(`/email/template/${encodeURIComponent(templateId)}`, "PUT", payload)
-  if (put.ok) return true
+  if (put.ok || put.status === 204) return true
   const post = await smshForm("/email/template", "POST", { ...payload, id: templateId })
-  return post.ok
+  return post.ok || post.status === 204
 }
 
 function previewText(text: string): string {
@@ -413,6 +422,10 @@ export async function sendCampagnaEmails(input: {
   subject: string
   html: string
   text: string
+  bodyText?: string
+  imageUrl?: string | null
+  linkUrl?: string | null
+  unsubUrl?: string | null
 }): Promise<{ results: Map<string, CampagnaEmailDest>; errors: string[] }> {
   const results = new Map<string, CampagnaEmailDest>()
   const errors: string[] = []
@@ -427,25 +440,38 @@ export async function sendCampagnaEmails(input: {
   const from = env("SMSHOSTING_EMAIL_FROM") ?? CAMPAGNE_FROM
   const fromName = env("SMSHOSTING_EMAIL_FROM_NAME") ?? "H2Sport"
   const sandbox = env("SMSHOSTING_EMAIL_SANDBOX") === "true"
-  const templateId = await ensureFitCenterTemplate(input.html)
+  const templateId = await ensureFitCenterTemplate()
   if (!templateId) {
     for (const e of emails) results.set(e, { sent: false, nota: TEMPLATE_SETUP_MSG })
     errors.push(TEMPLATE_SETUP_MSG)
     return { results, errors }
   }
 
+  const img = String(input.imageUrl ?? "").trim()
+  const link = String(input.linkUrl ?? "").trim() || "https://h2sport.it"
+  const unsub = String(input.unsubUrl ?? "").trim() || `${publicSiteUrl()}/disiscrizione`
+  const testo = String(input.bodyText ?? input.text ?? "").trim()
+
   for (let i = 0; i < emails.length; i += CHUNK) {
     const chunk = emails.slice(i, i + CHUNK)
-    const toJson = JSON.stringify(chunk.map((to) => ({ to, f_s_html: input.html })))
+    const toJson = JSON.stringify(
+      chunk.map((to) => ({
+        to,
+        f_s_testo: testo,
+        f_s_img: img || "https://crm.h2sport.it/favicon.ico",
+        f_s_link: link,
+        f_s_unsub: unsub,
+        f_s_imgstyle: img ? "margin:0 0 20px;" : "display:none;margin:0;",
+      })),
+    )
     const params: Record<string, string> = {
       from,
       fromName,
       to: toJson,
       subject: input.subject,
-      subjectPreviewText: previewText(input.text),
+      subjectPreviewText: previewText(testo || input.text),
       enableOpenTracking: "true",
       enableLinkTracking: "true",
-      html: input.html,
       templateId,
     }
     if (sandbox) params.sandbox = "true"

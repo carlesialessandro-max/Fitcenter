@@ -2303,6 +2303,10 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
         subject,
         html: campaign.html,
         text: campaign.text,
+        bodyText: text,
+        imageUrl: locandinaUrl,
+        linkUrl: linkOfferta || firstHttpUrl(text),
+        unsubUrl: campaign.unsubUrl,
       }).then((r) => {
         const row = r.results.get(testTo.toLowerCase())
         return {
@@ -2472,6 +2476,10 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
         subject,
         html: campaign.html,
         text: campaign.text,
+        bodyText: text,
+        imageUrl: locandinaUrl,
+        linkUrl: linkOfferta || firstHttpUrl(text),
+        unsubUrl: campaign.unsubUrl,
       })
       for (const det of out.errors) {
         if (errors.length < 8) errors.push(det)

@@ -125,6 +125,8 @@ export function campagneMailBody(
   return {
     text: `${text.trim()}\n\n${campagneFooterText(unsubUrl, privacyUrl)}`,
     html: attiviEmailHtml(text, withImage, unsubUrl, privacyUrl, imageHref, imageSrcUrl),
+    unsubUrl,
+    privacyUrl,
     headers: {
       "List-Unsubscribe": `<mailto:${CAMPAGNE_FROM}?subject=Annulla%20iscrizione>, <${unsubUrl}>`,
     } as Record<string, string>,
