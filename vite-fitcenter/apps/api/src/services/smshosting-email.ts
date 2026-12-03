@@ -346,31 +346,48 @@ function asTemplates(raw: Record<string, unknown> | null): TemplateRow[] {
   return out
 }
 
-async function resolveTemplate(): Promise<{ id: string; owned: boolean } | null> {
-  const envId = env("SMSHOSTING_EMAIL_TEMPLATE_ID")
+function templateIdFromCreate(json: Record<string, unknown> | null): string {
+  if (!json) return ""
+  const nested = json.template as Record<string, unknown> | undefined
+  return String(json.id ?? nested?.id ?? "").trim()
+}
+
+/**
+ * SMSHosting spedisce il corpo del template, non il campo `html`.
+ * Usiamo solo «FitCenter CRM» aggiornato col messaggio attuale.
+ * Mai il primo template della lista (è una campagna in console, es. Black Friday).
+ */
+async function ensureFitCenterTemplate(html: string): Promise<string | null> {
   const listed = await smshForm("/email/template/list", "GET", { offset: "0", limit: "50" })
   const rows = asTemplates(listed.json)
-  if (envId) return { id: envId, owned: true }
   const named = rows.find((t) => t.title.toLowerCase() === TEMPLATE_TITLE.toLowerCase())
-  if (named) return { id: named.id, owned: true }
+  if (named) {
+    const ok = await pushTemplateHtml(named.id, html)
+    if (!ok) {
+      console.log("[EMAIL][SMSHOSTING] template FitCenter CRM non aggiornato, invio senza templateId")
+      return null
+    }
+    return named.id
+  }
   const created = await smshForm("/email/template", "POST", {
     title: TEMPLATE_TITLE,
     contentType: "HTML",
-    html: "<div>{{{f_s_html}}}</div>",
+    html,
   })
-  const createdId = String(
-    (created.json?.id ?? (created.json?.template as Record<string, unknown> | undefined)?.id) ?? "",
-  ).trim()
-  if (created.ok && createdId) return { id: createdId, owned: true }
-  if (rows[0]?.id) return { id: rows[0].id, owned: false }
-  return null
+  const id = templateIdFromCreate(created.json)
+  if (!created.ok || !id) {
+    console.log("[EMAIL][SMSHOSTING] template FitCenter CRM non creato", created.status, created.body.slice(0, 160))
+    return null
+  }
+  return id
 }
 
-async function pushTemplateHtml(templateId: string, html: string): Promise<void> {
+async function pushTemplateHtml(templateId: string, html: string): Promise<boolean> {
   const payload = { title: TEMPLATE_TITLE, contentType: "HTML", html }
   const put = await smshForm(`/email/template/${encodeURIComponent(templateId)}`, "PUT", payload)
-  if (put.ok) return
-  await smshForm("/email/template", "POST", { ...payload, id: templateId })
+  if (put.ok) return true
+  const post = await smshForm("/email/template", "POST", { ...payload, id: templateId })
+  return post.ok
 }
 
 function previewText(text: string): string {
@@ -402,15 +419,7 @@ export async function sendCampagnaEmails(input: {
   const from = env("SMSHOSTING_EMAIL_FROM") ?? CAMPAGNE_FROM
   const fromName = env("SMSHOSTING_EMAIL_FROM_NAME") ?? "H2Sport"
   const sandbox = env("SMSHOSTING_EMAIL_SANDBOX") === "true"
-  const template = await resolveTemplate()
-  const templateId = template?.id
-  if (template?.owned && templateId) {
-    try {
-      await pushTemplateHtml(templateId, input.html)
-    } catch (e) {
-      console.log("[EMAIL][SMSHOSTING] template html:", (e as Error)?.message ?? e)
-    }
-  }
+  const templateId = await ensureFitCenterTemplate(input.html)
 
   for (let i = 0; i < emails.length; i += CHUNK) {
     const chunk = emails.slice(i, i + CHUNK)
