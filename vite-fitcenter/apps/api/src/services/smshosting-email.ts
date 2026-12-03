@@ -254,14 +254,17 @@ export function saveCampagnaEmailCurrent(input: {
 }
 
 /** Pagina pubblica con locandina + testo della campagna appena inviata. */
-export function serveCampagnaEmailPage(req: Request, res: Response) {
+export function serveCampagnaEmailPage(_req: Request, res: Response) {
   const cur = readCurrentEmail()
   if (!cur?.html) {
     res.status(404).type("html").send("<!doctype html><p>Nessun messaggio.</p>")
     return
   }
+  const inner = /<html[\s>]/i.test(cur.html)
+    ? cur.html
+    : `<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>H2Sport</title></head><body style="margin:0;padding:16px;background:#fff;max-width:480px;">${cur.html}</body></html>`
   res.setHeader("Cache-Control", "no-store")
-  res.type("html").send(cur.html)
+  res.type("html").send(inner)
 }
 
 export function serveCampagnaEmailLocandina(req: Request, res: Response) {
@@ -534,8 +537,8 @@ export async function sendCampagnaEmails(input: {
       to: toJson,
       subject: input.subject,
       subjectPreviewText: previewText(testo || input.text),
-      enableOpenTracking: "true",
-      enableLinkTracking: "true",
+      enableOpenTracking: "false",
+      enableLinkTracking: "false",
       html: input.html,
       templateId,
       f_s_testo: testo,
