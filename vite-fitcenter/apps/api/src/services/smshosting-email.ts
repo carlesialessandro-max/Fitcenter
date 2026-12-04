@@ -2,7 +2,7 @@ import crypto from "crypto"
 import fs from "fs"
 import path from "path"
 import type { Request, Response } from "express"
-import { CAMPAGNE_FROM, publicSiteUrl } from "../lib/mail-campagne.js"
+import { attiviEmailHtml, CAMPAGNE_FROM, campagnePrivacyUrl, publicSiteUrl } from "../lib/mail-campagne.js"
 import { getDataDir } from "../store/persist.js"
 
 const API_BASE = "https://api.smshosting.it/rest/api"
@@ -539,7 +539,7 @@ export async function sendCampagnaEmails(input: {
       subjectPreviewText: previewText(testo || input.text),
       enableOpenTracking: "false",
       enableLinkTracking: "false",
-      html: input.html,
+      html: attiviEmailHtml(testo, false, unsub, campagnePrivacyUrl()),
       templateId,
       f_s_testo: testo,
       f_s_nome: testo,

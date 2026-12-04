@@ -101,7 +101,10 @@ export function attiviEmailHtml(
   imageHref?: string | null,
   imageSrcUrl?: string | null,
 ): string {
-  const body = linkifyEscapedText(escapeHtml(text)).replace(/\r\n|\r|\n/g, "<br>")
+  const body = linkifyEscapedText(escapeHtml(text).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")).replace(
+    /\r\n|\r|\n/g,
+    "<br>",
+  )
   const href = safeHttpUrl(imageHref) ?? firstHttpUrl(text)
   const src = escapeHtml(String(imageSrcUrl ?? "").trim() || `cid:${ATTIVI_IMAGE_CID}`)
   const imgTag = `<img src="${src}" alt="Locandina" width="480" style="max-width:100%;width:480px;height:auto;border:0;display:block;border-radius:8px;" />`

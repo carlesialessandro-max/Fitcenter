@@ -1,11 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { dataApi } from "@/api/data"
-import {
-  composeCampagnaEmailGraphic,
-  compressLocandinaForEmail,
-  EMAIL_LOCANDINA_PICK_MAX_BYTES,
-} from "@/lib/email-locandina"
+import { compressLocandinaForEmail, EMAIL_LOCANDINA_PICK_MAX_BYTES } from "@/lib/email-locandina"
 import { formatItPhoneE164 } from "@/lib/phone"
 import type { AttiviContatto, AttiviProdotto } from "@/types/gestionale"
 
@@ -270,16 +266,6 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
   }, [channel, smsTextMax])
 
   async function buildImmagine() {
-    if (channel === "email") {
-      if (!imageFile && !text.trim()) return undefined
-      const graphic = await composeCampagnaEmailGraphic({ locandina: imageFile, text: text.trim() })
-      const dataUrl = await readFileAsDataUrl(graphic)
-      return {
-        filename: graphic.name,
-        contentType: "image/jpeg",
-        dataBase64: dataUrl,
-      }
-    }
     if (!imageFile) return undefined
     const dataUrl = await readFileAsDataUrl(imageFile)
     return {
