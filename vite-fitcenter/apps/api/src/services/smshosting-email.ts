@@ -9,7 +9,7 @@ const API_BASE = "https://api.smshosting.it/rest/api"
 const TEMPLATE_TITLE = "FitCenter CRM"
 const TEMPLATE_SEND_TITLE = "FitCenter CRM invio"
 const TEMPLATE_SETUP_MSG =
-  "Manca il modello SMSHosting «FitCenter CRM». In Campagne → Modelli email apri FitCenter CRM → Carica codice HTML e carica fitcenter-crm-template.html (testo {{{f_s_testo}}}, locandina dal sito, senza Clicca per info)."
+  "Manca il modello SMSHosting «FitCenter CRM». In Campagne → Modelli email apri FitCenter CRM → Carica codice HTML e carica fitcenter-crm-template.html (niente {{{f_s_testo}}}, il testo sta nella locandina)."
 const CURRENT_EMAIL_JSON = "email-current.json"
 const CHUNK = 50
 const LOCANDINE_DIR = "campagne-locandine"
