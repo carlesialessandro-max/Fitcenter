@@ -828,7 +828,7 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
                   ? `${text.length}/${smsTextMax} caratteri testo · ${SMS_MAX_CHARS} totali = 1 SMS${
                       imageFile ? ` (il link landing occupa ${smsReserve} caratteri)` : ""
                     }. Oltre SMSHosting ne manda 2 o 3.`
-                  : "Le email partono da SMSHosting, a pacchetti di 50, senza importare i contatti. In fondo c’è copyright e Annulla iscrizione. Il click va in blacklist FitCenter e SMSHosting (Log invii)."}
+                  : "Nella mail arriva sempre il testo scritto qui. La locandina è facoltativa: se la alleghi si vede sopra il testo. In fondo c’è Annulla iscrizione. Le email partono da SMSHosting, a pacchetti di 50."}
               </p>
             </div>
 

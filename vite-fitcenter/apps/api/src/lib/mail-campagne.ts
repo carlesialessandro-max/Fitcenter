@@ -93,6 +93,14 @@ function campagneFooterHtml(unsubUrl: string, privacyUrl: string): string {
 </div>`
 }
 
+/** Corpo HTML del messaggio (senza locandina né footer): va nel campo {{{f_s_testo}}} del modello SMSHosting. */
+export function campagneTestoHtml(text: string): string {
+  return linkifyEscapedText(escapeHtml(text).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")).replace(
+    /\r\n|\r|\n/g,
+    "<br>",
+  )
+}
+
 export function attiviEmailHtml(
   text: string,
   withImage: boolean,
@@ -101,10 +109,7 @@ export function attiviEmailHtml(
   imageHref?: string | null,
   imageSrcUrl?: string | null,
 ): string {
-  const body = linkifyEscapedText(escapeHtml(text).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")).replace(
-    /\r\n|\r|\n/g,
-    "<br>",
-  )
+  const body = campagneTestoHtml(text)
   const href = safeHttpUrl(imageHref) ?? firstHttpUrl(text)
   const src = escapeHtml(String(imageSrcUrl ?? "").trim() || `cid:${ATTIVI_IMAGE_CID}`)
   const imgTag = `<img src="${src}" alt="Locandina" width="480" style="max-width:100%;width:480px;height:auto;border:0;display:block;border-radius:8px;" />`

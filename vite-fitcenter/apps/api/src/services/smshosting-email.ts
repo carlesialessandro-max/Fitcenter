@@ -2,14 +2,14 @@ import crypto from "crypto"
 import fs from "fs"
 import path from "path"
 import type { Request, Response } from "express"
-import { attiviEmailHtml, CAMPAGNE_FROM, campagnePrivacyUrl, publicSiteUrl } from "../lib/mail-campagne.js"
+import { CAMPAGNE_FROM, campagneTestoHtml, publicSiteUrl } from "../lib/mail-campagne.js"
 import { getDataDir } from "../store/persist.js"
 
 const API_BASE = "https://api.smshosting.it/rest/api"
 const TEMPLATE_TITLE = "FitCenter CRM"
 const TEMPLATE_SEND_TITLE = "FitCenter CRM invio"
 const TEMPLATE_SETUP_MSG =
-  "Manca il modello SMSHosting «FitCenter CRM». Carica fitcenter-crm-template.html (locandina dal sito, senza ${f_s_testo})."
+  "Manca il modello SMSHosting «FitCenter CRM». In Campagne → Modelli email apri FitCenter CRM → Carica codice HTML e carica fitcenter-crm-template.html (testo {{{f_s_testo}}}, locandina dal sito, senza Clicca per info)."
 const CURRENT_EMAIL_JSON = "email-current.json"
 const CHUNK = 50
 const LOCANDINE_DIR = "campagne-locandine"
@@ -267,21 +267,22 @@ export function serveCampagnaEmailPage(_req: Request, res: Response) {
   res.type("html").send(inner)
 }
 
+/** GIF 1x1 trasparente: senza locandina Gmail non deve mostrare l’icona immagine rotta. */
+const PIXEL_GIF = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64")
+
 export function serveCampagnaEmailLocandina(req: Request, res: Response) {
   const cur = readCurrentEmail()
   const file = String(cur?.imageFile ?? "").trim()
-  if (!FILE_OK.test(file)) {
-    res.status(404).end()
-    return
-  }
-  const abs = path.join(locandineDir(), file)
-  if (!fs.existsSync(abs)) {
-    res.status(404).end()
+  const abs = FILE_OK.test(file) ? path.join(locandineDir(), file) : ""
+  if (abs && fs.existsSync(abs)) {
+    res.setHeader("Cache-Control", "no-store")
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin")
+    res.sendFile(abs)
     return
   }
   res.setHeader("Cache-Control", "no-store")
   res.setHeader("Cross-Origin-Resource-Policy", "cross-origin")
-  res.sendFile(abs)
+  res.type("gif").send(PIXEL_GIF)
 }
 
 async function smshForm(
@@ -516,7 +517,8 @@ export async function sendCampagnaEmails(input: {
   const img = String(input.imageUrl ?? "").trim()
   const link = String(input.linkUrl ?? "").trim() || "https://h2sport.it"
   const unsub = String(input.unsubUrl ?? "").trim() || `${publicSiteUrl()}/disiscrizione`
-  const testo = String(input.bodyText ?? input.text ?? "").trim()
+  const testo = String(input.bodyText ?? input.text ?? "").trim().replace(/\*\*/g, "")
+  const testoHtml = campagneTestoHtml(testo)
 
   for (let i = 0; i < emails.length; i += CHUNK) {
     const chunk = emails.slice(i, i + CHUNK)
@@ -525,6 +527,7 @@ export async function sendCampagnaEmails(input: {
         to,
         f_s_nome: testo,
         f_s_testo: testo,
+        f_s_html: testoHtml,
         f_s_img: img,
         f_s_link: link,
         f_s_unsub: unsub,
@@ -539,9 +542,9 @@ export async function sendCampagnaEmails(input: {
       subjectPreviewText: previewText(testo || input.text),
       enableOpenTracking: "false",
       enableLinkTracking: "false",
-      html: attiviEmailHtml(testo, false, unsub, campagnePrivacyUrl()),
       templateId,
       f_s_testo: testo,
+      f_s_html: testoHtml,
       f_s_nome: testo,
       f_s_img: img,
       f_s_link: link,
