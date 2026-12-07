@@ -2,7 +2,6 @@
 
 export const EMAIL_LOCANDINA_MAX_EDGE = 640
 export const EMAIL_LOCANDINA_TARGET_BYTES = 140 * 1024
-export const EMAIL_BODY_WIDTH = 480
 export const EMAIL_LOCANDINA_PICK_MAX_BYTES = 20 * 1024 * 1024
 
 function blobToFile(blob: Blob, name: string): File {
@@ -76,89 +75,4 @@ export async function compressLocandinaForEmail(file: File): Promise<{
   }
 }
 
-function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
-  const lines: string[] = []
-  for (const para of String(text ?? "").replace(/\r\n/g, "\n").split("\n")) {
-    const words = para.length ? para.split(/\s+/) : [""]
-    let line = ""
-    for (const word of words) {
-      const test = line ? `${line} ${word}` : word
-      if (ctx.measureText(test).width <= maxWidth) {
-        line = test
-        continue
-      }
-      if (line) lines.push(line)
-      if (ctx.measureText(word).width <= maxWidth) {
-        line = word
-        continue
-      }
-      let chunk = ""
-      for (const ch of word) {
-        const next = chunk + ch
-        if (ctx.measureText(next).width > maxWidth && chunk) {
-          lines.push(chunk)
-          chunk = ch
-        } else chunk = next
-      }
-      line = chunk
-    }
-    lines.push(line)
-  }
-  return lines.slice(0, 48)
-}
-
-/** Locandina (se c’è) + testo in un JPEG: SMSHosting non sostituisce i campi nel modello HTML. */
-export async function composeCampagnaEmailGraphic(input: {
-  locandina?: File | null
-  text: string
-}): Promise<File> {
-  const width = EMAIL_BODY_WIDTH
-  const pad = 18
-  const font = "16px Arial,Helvetica,sans-serif"
-  const lineH = 24
-  const text = String(input.text ?? "").replace(/\*\*/g, "").trim()
-  let imgW = 0
-  let imgH = 0
-  let bitmap: ImageBitmap | null = null
-  if (input.locandina) {
-    bitmap = await loadBitmap(input.locandina)
-    const scale = width / Math.max(bitmap.width, 1)
-    imgW = width
-    imgH = Math.max(1, Math.round(bitmap.height * scale))
-  }
-  const canvas = document.createElement("canvas")
-  const ctx = canvas.getContext("2d")
-  if (!ctx) {
-    bitmap?.close()
-    throw new Error("Canvas non disponibile")
-  }
-  ctx.font = font
-  const lines = text ? wrapLines(ctx, text, width - pad * 2) : []
-  const textH = lines.length ? pad + lines.length * lineH + pad : 0
-  canvas.width = width
-  canvas.height = Math.max(1, imgH + textH)
-  ctx.fillStyle = "#ffffff"
-  ctx.fillRect(0, 0, canvas.width, canvas.height)
-  if (bitmap) {
-    ctx.drawImage(bitmap, 0, 0, imgW, imgH)
-    bitmap.close()
-  }
-  if (lines.length) {
-    ctx.fillStyle = "#111111"
-    ctx.font = font
-    ctx.textBaseline = "top"
-    let y = imgH + pad
-    for (const line of lines) {
-      ctx.fillText(line, pad, y)
-      y += lineH
-    }
-  }
-  let quality = 0.86
-  let blob = await canvasToJpeg(canvas, quality)
-  while (blob.size > EMAIL_LOCANDINA_TARGET_BYTES && quality > 0.52) {
-    quality = Math.round((quality - 0.08) * 100) / 100
-    blob = await canvasToJpeg(canvas, quality)
-  }
-  return blobToFile(blob, "email-campagna.jpg")
-}
 

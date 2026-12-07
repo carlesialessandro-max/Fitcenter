@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { dataApi } from "@/api/data"
 import {
-  composeCampagnaEmailGraphic,
   compressLocandinaForEmail,
   EMAIL_LOCANDINA_PICK_MAX_BYTES,
 } from "@/lib/email-locandina"
@@ -270,16 +269,6 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
   }, [channel, smsTextMax])
 
   async function buildImmagine() {
-    if (channel === "email") {
-      if (!imageFile && !text.trim()) return undefined
-      const graphic = await composeCampagnaEmailGraphic({ locandina: imageFile, text: text.trim() })
-      const dataUrl = await readFileAsDataUrl(graphic)
-      return {
-        filename: graphic.name,
-        contentType: "image/jpeg",
-        dataBase64: dataUrl,
-      }
-    }
     if (!imageFile) return undefined
     const dataUrl = await readFileAsDataUrl(imageFile)
     return {
@@ -842,7 +831,7 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
                   ? `${text.length}/${smsTextMax} caratteri testo · ${SMS_MAX_CHARS} totali = 1 SMS${
                       imageFile ? ` (il link landing occupa ${smsReserve} caratteri)` : ""
                     }. Oltre SMSHosting ne manda 2 o 3.`
-                  : "Nella mail si vede il testo (e la locandina se la alleghi). SMSHosting non accetta i campi {{{ }}} nel modello: il messaggio viene messo nella grafica. In fondo c’è Annulla iscrizione."}
+                  : "Nella mail il messaggio è testo. La locandina, se la alleghi, sta sopra come immagine. Senza locandina parte solo il testo. In fondo c’è Annulla iscrizione."}
               </p>
             </div>
 

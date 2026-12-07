@@ -9,7 +9,9 @@ const API_BASE = "https://api.smshosting.it/rest/api"
 const TEMPLATE_TITLE = "FitCenter CRM"
 const TEMPLATE_SEND_TITLE = "FitCenter CRM invio"
 const TEMPLATE_SETUP_MSG =
-  "Manca il modello SMSHosting «FitCenter CRM». In Campagne → Modelli email apri FitCenter CRM → Carica codice HTML e carica fitcenter-crm-template.html (niente {{{f_s_testo}}}, il testo sta nella locandina)."
+  "Manca il modello SMSHosting «FitCenter CRM». In Campagne → Modelli email apri FitCenter CRM → Carica codice HTML e carica fitcenter-crm-template.html."
+const TEMPLATE_TEXT_MSG =
+  "SMSHosting non ha salvato il testo nel modello. L'API /email/send non accetta un corpo libero: senza questo salvataggio la mail resterebbe un'immagine. Nessun invio."
 const CURRENT_EMAIL_JSON = "email-current.json"
 const CHUNK = 50
 const LOCANDINE_DIR = "campagne-locandine"
@@ -315,6 +317,91 @@ async function smshForm(
   return { ok: res.ok, status: res.status, json, body }
 }
 
+async function smshMultipart(
+  pathRel: string,
+  method: "POST" | "PUT",
+  fields: Record<string, string>,
+  file: { field: string; filename: string; html: string; type: string },
+): Promise<{ ok: boolean; status: number; json: Record<string, unknown> | null; body: string }> {
+  const creds = smshostingCredentials()
+  if (!creds) return { ok: false, status: 0, json: null, body: "credenziali_mancanti" }
+  const auth = Buffer.from(`${creds.user}:${creds.pass}`).toString("base64")
+  const form = new FormData()
+  for (const [k, v] of Object.entries(fields)) form.append(k, v)
+  form.append(file.field, new Blob([file.html], { type: file.type }), file.filename)
+  const res = await fetch(`${API_BASE}${pathRel}`, {
+    method,
+    headers: { Authorization: `Basic ${auth}`, Accept: "application/json" },
+    body: form,
+    signal: AbortSignal.timeout(60_000),
+  })
+  const body = await res.text().catch(() => "")
+  let json: Record<string, unknown> | null = null
+  try {
+    json = body ? (JSON.parse(body) as Record<string, unknown>) : null
+  } catch {
+    json = null
+  }
+  return { ok: res.ok, status: res.status, json, body }
+}
+
+function asTemplateDocument(inner: string): string {
+  if (/<html[\s>]/i.test(inner)) return inner
+  return `<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>H2Sport</title></head><body style="margin:0;padding:16px;background:#fff;">${inner}</body></html>`
+}
+
+function campaignToken(subject: string, text: string): string {
+  return `fc${crypto.createHash("sha1").update(`${subject}\n${text}`).digest("hex").slice(0, 16)}`
+}
+
+/**
+ * /email/send non ha un corpo: spedisce l'HTML del modello.
+ * I segnaposto {{{ }}} restano letterali, quindi il testo va scritto nel modello prima dell'invio.
+ * Una sola scrittura, poi GET: se il testo non c'è, non si invia (altrimenti parte l'immagine vecchia).
+ */
+function visibleSnippet(text: string): string {
+  const line = text.replace(/\s+/g, " ").replace(/[&<>"']/g, "").trim()
+  return line.length >= 12 ? line.slice(0, 48) : ""
+}
+
+async function publishCampaignHtml(
+  templateId: string,
+  html: string,
+  token: string,
+  snippet: string,
+): Promise<{ ok: boolean; detail: string }> {
+  const doc = asTemplateDocument(html.includes(token) ? html : `<!--${token}-->${html}`)
+  const fields = {
+    contentType: "HTML",
+    html: doc,
+    id: templateId,
+  }
+  const file = {
+    field: "file",
+    filename: "fitcenter-crm.html",
+    html: doc,
+    type: "text/html",
+  }
+  const pathRel = `/email/template/${encodeURIComponent(templateId)}`
+  const put = await smshMultipart(pathRel, "PUT", fields, file)
+  console.log("[EMAIL][SMSHOSTING] publish", put.status, put.body.slice(0, 140))
+  if (put.status === 429 || put.status === 401) {
+    return { ok: false, detail: describeSmshostingEmailError(put.status, put.json, put.body) }
+  }
+  const saved = (raw: string) => raw.includes(token) || (snippet.length >= 12 && raw.includes(snippet))
+  let got = await smshForm(pathRel, "GET")
+  if (saved(got.body)) return { ok: true, detail: "ok" }
+  const form = await smshForm(pathRel, "PUT", fields)
+  console.log("[EMAIL][SMSHOSTING] publish form", form.status, form.body.slice(0, 140))
+  if (form.status === 429 || form.status === 401) {
+    return { ok: false, detail: describeSmshostingEmailError(form.status, form.json, form.body) }
+  }
+  got = await smshForm(pathRel, "GET")
+  if (saved(got.body)) return { ok: true, detail: "ok" }
+  console.log("[EMAIL][SMSHOSTING] publish non confermato", got.status, got.body.slice(0, 180))
+  return { ok: false, detail: TEMPLATE_TEXT_MSG }
+}
+
 type BlacklistAddStyle = { path: string; key: "emails" | "email" }
 let cachedBlacklistAdd: BlacklistAddStyle | null = null
 let cachedBlacklistDel: { path: string; byQuery: boolean } | null = null
@@ -513,6 +600,15 @@ export async function sendCampagnaEmails(input: {
     return { results, errors }
   }
   console.log("[EMAIL][SMSHOSTING] send templateId", templateId)
+
+  const testoNow = String(input.bodyText ?? input.text ?? "").trim().replace(/\*\*/g, "")
+  const token = campaignToken(input.subject, testoNow)
+  const published = await publishCampaignHtml(templateId, input.html, token, visibleSnippet(testoNow))
+  if (!published.ok) {
+    for (const e of emails) results.set(e, { sent: false, nota: published.detail })
+    errors.push(published.detail)
+    return { results, errors }
+  }
 
   const img = String(input.imageUrl ?? "").trim()
   const link = String(input.linkUrl ?? "").trim() || "https://h2sport.it"

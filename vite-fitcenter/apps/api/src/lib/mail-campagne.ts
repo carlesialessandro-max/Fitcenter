@@ -93,7 +93,7 @@ function campagneFooterHtml(unsubUrl: string, privacyUrl: string): string {
 </div>`
 }
 
-/** Corpo HTML del messaggio (senza locandina né footer): va nel campo {{{f_s_testo}}} del modello SMSHosting. */
+/** Corpo HTML del messaggio (senza locandina né footer). */
 export function campagneTestoHtml(text: string): string {
   return linkifyEscapedText(escapeHtml(text).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")).replace(
     /\r\n|\r|\n/g,
@@ -118,7 +118,7 @@ export function attiviEmailHtml(
       ? `<p style="margin:0 0 20px;"><a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" style="display:block;text-decoration:none;">${imgTag}</a></p>`
       : `<p style="margin:0 0 20px;">${imgTag}</p>`
     : ""
-  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#111;">${img}${body}${campagneFooterHtml(unsubUrl, privacyUrl)}</div>`
+  return `<div data-fc-body="1" style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#111;max-width:480px;">${img}<div style="white-space:pre-wrap;">${body}</div>${campagneFooterHtml(unsubUrl, privacyUrl)}</div>`
 }
 
 export function campagneMailBody(
