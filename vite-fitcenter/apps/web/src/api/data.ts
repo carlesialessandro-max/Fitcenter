@@ -28,7 +28,7 @@ export type ReferralPresentatiItem = {
   presentatoDaNome: string | null
   idIscrizione: string | null
   abbonamento: string | null
-  /** Presente se sul DB esiste la colonna DataPresentazione (mese report su questa data). */
+  /** Data presentazione sul cliente (solo informativa; il mese filtra sulla data inizio abbonamento). */
   dataPresentazione: string | null
   dataInizioAbb: string | null
   dataFineAbb: string | null
@@ -36,7 +36,7 @@ export type ReferralPresentatiItem = {
   importoPagato: number
   /** Somma importi pagati nel mese per quel cliente (solo abbonamenti utili). */
   totaleMese: number
-  /** invito = settimana prova 7 giorni convertita; immediato = Presentato da negli ultimi 3 mesi. */
+  /** invito = settimana prova 7 giorni convertita; immediato = Presentato da + abbonamento nel mese. */
   origine?: "invito" | "immediato"
 }
 

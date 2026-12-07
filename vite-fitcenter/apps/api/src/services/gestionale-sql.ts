@@ -1314,9 +1314,9 @@ function sqlReferralAbbInizioExpr(alias: string, cols: Set<string>): string {
 }
 
 /**
- * Referral: sempre con socio presentatore (IDPresentatore). Invito 7 giorni (max 3 mesi prima)
- * che diventa abbonamento con inizio nel mese, oppure iscrizione immediata con data presentazione
- * negli ultimi 3 mesi (non un rinnovo, non danza). Senza presentatore non è un referral.
+ * Referral: sempre con socio presentatore (IDPresentatore). Il mese è la data inizio
+ * abbonamento: se c’è «Presentato da» e in quel mese parte un abbonamento (non rinnovo, non danza)
+ * è un referral, anche se la data presentazione è di mesi prima. Senza presentatore non è un referral.
  * `venditoreUtenteIds` vuoto: nessun filtro venditore. Con ID: filtro su colonna venditore.
  */
 export async function queryReferralPresentati(
@@ -1350,12 +1350,8 @@ export async function queryReferralPresentati(
     ? `CAST(${bracketSqlAliasColumn("x", macroCol)} AS NVARCHAR(200))`
     : `CAST(NULL AS NVARCHAR(200))`
   const notRinnovi = `UPPER(ISNULL(a.[ReferralMacro], N'')) NOT LIKE N'%RINNOVI%'`
-  const presOk =
-    presDateSql != null
-      ? `(${presDateSql} IS NOT NULL AND CAST(${presDateSql} AS DATE) >= CAST(@prevFrom AS DATE) AND CAST(${presDateSql} AS DATE) < CAST(@to AS DATE))`
-      : `1 = 1`
   const hasPresenter = `(u.[${colPres}] IS NOT NULL AND ISNULL(u.[${colPres}], 0) <> 0)`
-  const qualifyReferral = `(${hasPresenter} AND ${notRinnovi} AND (${existsInvito} OR ${presOk}))`
+  const qualifyReferral = `(${hasPresenter} AND ${notRinnovi})`
 
   const mkReq = () => {
     let req = p
