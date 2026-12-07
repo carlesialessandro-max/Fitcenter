@@ -2,18 +2,14 @@ import crypto from "crypto"
 import fs from "fs"
 import path from "path"
 import type { Request, Response } from "express"
-import { CAMPAGNE_FROM, campagneTestoHtml, publicSiteUrl } from "../lib/mail-campagne.js"
+import { CAMPAGNE_FROM, publicSiteUrl } from "../lib/mail-campagne.js"
+import { isSmtpConfigured, sendMail } from "./mailer.js"
 import { getDataDir } from "../store/persist.js"
 
 const API_BASE = "https://api.smshosting.it/rest/api"
-const TEMPLATE_TITLE = "FitCenter CRM"
-const TEMPLATE_SEND_TITLE = "FitCenter CRM invio"
 const TEMPLATE_SETUP_MSG =
   "Manca il modello SMSHosting «FitCenter CRM». In Campagne → Modelli email apri FitCenter CRM → Carica codice HTML e carica fitcenter-crm-template.html."
-const TEMPLATE_TEXT_MSG =
-  "SMSHosting non ha salvato il testo nel modello. L'API /email/send non accetta un corpo libero: senza questo salvataggio la mail resterebbe un'immagine. Nessun invio."
 const CURRENT_EMAIL_JSON = "email-current.json"
-const CHUNK = 50
 const LOCANDINE_DIR = "campagne-locandine"
 const FILE_OK = /^[a-zA-Z0-9_-]+\.(jpe?g|png|webp|gif)$/i
 const LANDING_ID_OK = /^[a-f0-9]{24}$/i
@@ -317,91 +313,6 @@ async function smshForm(
   return { ok: res.ok, status: res.status, json, body }
 }
 
-async function smshMultipart(
-  pathRel: string,
-  method: "POST" | "PUT",
-  fields: Record<string, string>,
-  file: { field: string; filename: string; html: string; type: string },
-): Promise<{ ok: boolean; status: number; json: Record<string, unknown> | null; body: string }> {
-  const creds = smshostingCredentials()
-  if (!creds) return { ok: false, status: 0, json: null, body: "credenziali_mancanti" }
-  const auth = Buffer.from(`${creds.user}:${creds.pass}`).toString("base64")
-  const form = new FormData()
-  for (const [k, v] of Object.entries(fields)) form.append(k, v)
-  form.append(file.field, new Blob([file.html], { type: file.type }), file.filename)
-  const res = await fetch(`${API_BASE}${pathRel}`, {
-    method,
-    headers: { Authorization: `Basic ${auth}`, Accept: "application/json" },
-    body: form,
-    signal: AbortSignal.timeout(60_000),
-  })
-  const body = await res.text().catch(() => "")
-  let json: Record<string, unknown> | null = null
-  try {
-    json = body ? (JSON.parse(body) as Record<string, unknown>) : null
-  } catch {
-    json = null
-  }
-  return { ok: res.ok, status: res.status, json, body }
-}
-
-function asTemplateDocument(inner: string): string {
-  if (/<html[\s>]/i.test(inner)) return inner
-  return `<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>H2Sport</title></head><body style="margin:0;padding:16px;background:#fff;">${inner}</body></html>`
-}
-
-function campaignToken(subject: string, text: string): string {
-  return `fc${crypto.createHash("sha1").update(`${subject}\n${text}`).digest("hex").slice(0, 16)}`
-}
-
-/**
- * /email/send non ha un corpo: spedisce l'HTML del modello.
- * I segnaposto {{{ }}} restano letterali, quindi il testo va scritto nel modello prima dell'invio.
- * Una sola scrittura, poi GET: se il testo non c'è, non si invia (altrimenti parte l'immagine vecchia).
- */
-function visibleSnippet(text: string): string {
-  const line = text.replace(/\s+/g, " ").replace(/[&<>"']/g, "").trim()
-  return line.length >= 12 ? line.slice(0, 48) : ""
-}
-
-async function publishCampaignHtml(
-  templateId: string,
-  html: string,
-  token: string,
-  snippet: string,
-): Promise<{ ok: boolean; detail: string }> {
-  const doc = asTemplateDocument(html.includes(token) ? html : `<!--${token}-->${html}`)
-  const fields = {
-    contentType: "HTML",
-    html: doc,
-    id: templateId,
-  }
-  const file = {
-    field: "file",
-    filename: "fitcenter-crm.html",
-    html: doc,
-    type: "text/html",
-  }
-  const pathRel = `/email/template/${encodeURIComponent(templateId)}`
-  const put = await smshMultipart(pathRel, "PUT", fields, file)
-  console.log("[EMAIL][SMSHOSTING] publish", put.status, put.body.slice(0, 140))
-  if (put.status === 429 || put.status === 401) {
-    return { ok: false, detail: describeSmshostingEmailError(put.status, put.json, put.body) }
-  }
-  const saved = (raw: string) => raw.includes(token) || (snippet.length >= 12 && raw.includes(snippet))
-  let got = await smshForm(pathRel, "GET")
-  if (saved(got.body)) return { ok: true, detail: "ok" }
-  const form = await smshForm(pathRel, "PUT", fields)
-  console.log("[EMAIL][SMSHOSTING] publish form", form.status, form.body.slice(0, 140))
-  if (form.status === 429 || form.status === 401) {
-    return { ok: false, detail: describeSmshostingEmailError(form.status, form.json, form.body) }
-  }
-  got = await smshForm(pathRel, "GET")
-  if (saved(got.body)) return { ok: true, detail: "ok" }
-  console.log("[EMAIL][SMSHOSTING] publish non confermato", got.status, got.body.slice(0, 180))
-  return { ok: false, detail: TEMPLATE_TEXT_MSG }
-}
-
 type BlacklistAddStyle = { path: string; key: "emails" | "email" }
 let cachedBlacklistAdd: BlacklistAddStyle | null = null
 let cachedBlacklistDel: { path: string; byQuery: boolean } | null = null
@@ -509,54 +420,6 @@ function isSmshostingBlacklistStatus(status: string, detail: string): boolean {
   return raw.includes("BLACKLIST") || raw.includes("UNSUBSCRIB") || raw.includes("DISISCRIT")
 }
 
-type TemplateRow = { id: string; title: string }
-
-/** SMSHosting templateId è un intero. ID non numerici (create API finta) danno BAD_TEMPLATEID. */
-function numericTemplateId(v: unknown): string {
-  if (typeof v === "number" && Number.isFinite(v) && v > 0) return String(Math.trunc(v))
-  const s = String(v ?? "").trim()
-  return /^\d+$/.test(s) ? s : ""
-}
-
-function asTemplates(raw: Record<string, unknown> | null): TemplateRow[] {
-  if (!raw) return []
-  const nested = (raw.emailTemplatesResult as Record<string, unknown> | undefined)?.templates
-  const list = Array.isArray(raw.templates) ? raw.templates : Array.isArray(nested) ? nested : []
-  const out: TemplateRow[] = []
-  for (const item of list) {
-    if (!item || typeof item !== "object") continue
-    const o = item as Record<string, unknown>
-    const id = numericTemplateId(o.id ?? o.templateId)
-    const title = String(o.title ?? o.name ?? "").trim()
-    if (id) out.push({ id, title })
-  }
-  return out
-}
-
-let cachedTemplates: { rows: TemplateRow[]; at: number } | null = null
-
-async function listEmailTemplates(): Promise<TemplateRow[]> {
-  if (cachedTemplates && Date.now() - cachedTemplates.at < 10 * 60_000) return cachedTemplates.rows
-  const listed = await smshForm("/email/template/list", "GET", { offset: "0", limit: "50" })
-  if (listed.status === 429) return cachedTemplates?.rows ?? []
-  const rows = asTemplates(listed.json)
-  if (rows.length) cachedTemplates = { rows, at: Date.now() }
-  return rows
-}
-
-/** Una sola GET lista, in cache. Niente create/upload (causano 429). */
-async function resolveSendTemplateId(): Promise<string | null> {
-  const rows = await listEmailTemplates()
-  const named =
-    rows.find((t) => t.title.toLowerCase() === TEMPLATE_TITLE.toLowerCase()) ??
-    rows.find((t) => t.title.toLowerCase() === TEMPLATE_SEND_TITLE.toLowerCase())
-  return named?.id ?? null
-}
-
-function previewText(text: string): string {
-  return text.replace(/\s+/g, " ").trim().slice(0, 90)
-}
-
 function sleepMs(ms: number) {
   return new Promise((r) => setTimeout(r, ms))
 }
@@ -577,15 +440,12 @@ export async function sendCampagnaEmails(input: {
   const errors: string[] = []
   const emails = [...new Set(input.emails.map((e) => e.trim().toLowerCase()).filter(Boolean))]
   if (!emails.length) return { results, errors }
-  if (!isSmshostingEmailConfigured()) {
-    for (const e of emails) results.set(e, { sent: false, nota: "SMSHosting non configurato" })
-    errors.push("SMSHosting non configurato (SMSHOSTING_USER / SMSHOSTING_PASSWORD)")
+  if (!isSmtpConfigured()) {
+    for (const e of emails) results.set(e, { sent: false, nota: "Casella email non configurata" })
+    errors.push("Casella email non configurata (SMTP_HOST / SMTP_USER / SMTP_PASS)")
     return { results, errors }
   }
 
-  const from = env("SMSHOSTING_EMAIL_FROM") ?? CAMPAGNE_FROM
-  const fromName = env("SMSHOSTING_EMAIL_FROM_NAME") ?? "H2Sport"
-  const sandbox = env("SMSHOSTING_EMAIL_SANDBOX") === "true"
   saveCampagnaEmailCurrent({
     subject: input.subject,
     text: input.bodyText ?? input.text,
@@ -593,97 +453,38 @@ export async function sendCampagnaEmails(input: {
     imageUrl: input.imageUrl,
     href: input.linkUrl,
   })
-  const templateId = await resolveSendTemplateId()
-  if (!templateId) {
-    for (const e of emails) results.set(e, { sent: false, nota: TEMPLATE_SETUP_MSG })
-    errors.push(TEMPLATE_SETUP_MSG)
-    return { results, errors }
-  }
-  console.log("[EMAIL][SMSHOSTING] send templateId", templateId)
-
-  const testoNow = String(input.bodyText ?? input.text ?? "").trim().replace(/\*\*/g, "")
-  const token = campaignToken(input.subject, testoNow)
-  const published = await publishCampaignHtml(templateId, input.html, token, visibleSnippet(testoNow))
-  if (!published.ok) {
-    for (const e of emails) results.set(e, { sent: false, nota: published.detail })
-    errors.push(published.detail)
-    return { results, errors }
-  }
-
-  const img = String(input.imageUrl ?? "").trim()
-  const link = String(input.linkUrl ?? "").trim() || "https://h2sport.it"
   const unsub = String(input.unsubUrl ?? "").trim() || `${publicSiteUrl()}/disiscrizione`
-  const testo = String(input.bodyText ?? input.text ?? "").trim().replace(/\*\*/g, "")
-  const testoHtml = campagneTestoHtml(testo)
+  const headers = {
+    "List-Unsubscribe": `<mailto:${CAMPAGNE_FROM}?subject=Annulla%20iscrizione>, <${unsub}>`,
+  }
+  console.log("[EMAIL][SMTP] invio testo", emails.length, input.imageUrl ? "con locandina" : "senza locandina")
 
-  for (let i = 0; i < emails.length; i += CHUNK) {
-    const chunk = emails.slice(i, i + CHUNK)
-    const toJson = JSON.stringify(
-      chunk.map((to) => ({
-        to,
-        f_s_nome: testo,
-        f_s_testo: testo,
-        f_s_html: testoHtml,
-        f_s_img: img,
-        f_s_link: link,
-        f_s_unsub: unsub,
-        f_s_imgstyle: img ? "margin:0 0 20px;" : "display:none;margin:0;",
-      })),
+  const parallel = 4
+  for (let i = 0; i < emails.length; i += parallel) {
+    const part = emails.slice(i, i + parallel)
+    const outs = await Promise.all(
+      part.map((to) =>
+        sendMail({
+          to,
+          subject: input.subject,
+          text: input.text,
+          html: input.html,
+          headers,
+        }),
+      ),
     )
-    const params: Record<string, string> = {
-      from,
-      fromName,
-      to: toJson,
-      subject: input.subject,
-      subjectPreviewText: previewText(testo || input.text),
-      enableOpenTracking: "false",
-      enableLinkTracking: "false",
-      templateId,
-      f_s_testo: testo,
-      f_s_html: testoHtml,
-      f_s_nome: testo,
-      f_s_img: img,
-      f_s_link: link,
-      f_s_unsub: unsub,
-    }
-    if (sandbox) params.sandbox = "true"
-
-    const out = await smshForm("/email/send", "POST", params)
-    if (!out.ok) {
-      const msg = describeSmshostingEmailError(out.status, out.json, out.body)
-      console.log("[EMAIL][SMSHOSTING-ERROR]", out.status, msg.slice(0, 200), out.body.slice(0, 180))
-      if (errors.length < 8) errors.push(msg)
-      for (const e of chunk) results.set(e, { sent: false, nota: msg })
-    } else {
-      const inserted = Number(out.json?.emailInserted ?? 0)
-      const rows = Array.isArray(out.json?.email) ? (out.json.email as Record<string, unknown>[]) : []
-      const byTo = new Map<string, string>()
-      for (const row of rows) {
-        const to = String(row.to ?? "").trim().toLowerCase()
-        const st = String(row.status ?? "").toUpperCase()
-        if (to) byTo.set(to, st)
-      }
-      const detailByTo = new Map<string, string>()
-      for (const row of rows) {
-        const to = String(row.to ?? "").trim().toLowerCase()
-        const det = String(row.statusDetail ?? row.detail ?? "").trim()
-        if (to && det) detailByTo.set(to, det)
-      }
-      for (const e of chunk) {
-        const st = byTo.get(e) ?? ""
-        const det = detailByTo.get(e) ?? ""
-        if (isSmshostingBlacklistStatus(st, det)) {
-          results.set(e, { sent: false, skipped: true, nota: "Blacklist SMSHosting" })
-        } else if (st === "NOT_INSERTED" || st === "ERROR") {
-          results.set(e, { sent: false, nota: det || st })
-        } else if (st === "INSERTED" || st === "SANDBOX" || inserted > 0 || out.ok) {
-          results.set(e, { sent: true, nota: "SMSHosting ha accettato" })
-        } else {
-          results.set(e, { sent: false, nota: det || "not_inserted" })
-        }
+    for (let j = 0; j < outs.length; j++) {
+      const out = outs[j]!
+      const to = part[j]!
+      if (out.sent) {
+        results.set(to, { sent: true, nota: "Inviata come testo" })
+      } else {
+        const nota = out.detail ?? "Invio non accettato"
+        results.set(to, { sent: false, nota })
+        if (errors.length < 8) errors.push(nota)
       }
     }
-    if (i + CHUNK < emails.length) await sleepMs(800)
+    if (i + parallel < emails.length) await sleepMs(120)
   }
   return { results, errors }
 }

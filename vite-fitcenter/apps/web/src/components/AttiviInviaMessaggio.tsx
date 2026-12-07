@@ -371,7 +371,7 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
         )
         if (!res.ok) setTestMsg(`Prova SMS non consegnata: ${(res.errors ?? []).join("; ") || "errore SMS"}`)
       } else {
-        setTestMsg(`Prova inviata a ${testEmail.trim()} via SMSHosting. Controlla la casella (anche spam). Gli abbonati non hanno ricevuto nulla.`)
+        setTestMsg(`Prova inviata a ${testEmail.trim()} da info@h2sport.it. Il testo è selezionabile; la locandina c’è solo se l’hai allegata. Controlla anche lo spam.`)
         if (!res.ok) setTestMsg(`Prova non consegnata: ${(res.errors ?? []).join("; ") || "errore email"}`)
       }
       void queryClient.invalidateQueries({ queryKey: ["abbonamenti-attivi-invii"] })
@@ -486,7 +486,7 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
                 </h2>
                 <p className="mt-0.5 text-xs text-zinc-500">
                   {elenco === "scaduti"
-                    ? "Stesso invio degli attivi: le email partono da SMSHosting (non dalla casella info@). Chi è senza email viene saltato. L’invio a migliaia di indirizzi può richiedere alcuni minuti."
+                    ? "Stesso invio degli attivi: le email partono da info@h2sport.it, il messaggio è testo. Chi è senza email viene saltato. L’invio a migliaia di indirizzi può richiedere alcuni minuti."
                     : "Come in gestionale: scegli il gruppo (Rossi, Pacchetti ingressi, Nuoto libero…) poi uno o più prodotti. «h2o» filtra solo SMILE H2O; i pacchetti si selezionano dall'elenco, non arrivano da quella ricerca. Puoi filtrare maschi/femmine. Staff esclusi."}
                 </p>
               </div>
@@ -937,7 +937,7 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
               )}
               {reachable.length > SEND_BATCH && reachable.length <= MAX_DEST ? (
                 <p className="mt-2 text-xs text-zinc-500">
-                  Invio a lotti da {SEND_BATCH} via SMSHosting. Non chiudere la pagina finché non finisce.
+                  Invio a lotti da {SEND_BATCH}. Non chiudere la pagina finché non finisce.
                 </p>
               ) : null}
               {sendM.isError && <p className="mt-2 text-sm text-red-400">{(sendM.error as Error).message}</p>}

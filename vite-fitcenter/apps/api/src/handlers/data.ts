@@ -32,11 +32,11 @@ import type {
 } from "../types/gestionale.js"
 import {
   addSmshostingEmailBlacklist,
-  isSmshostingEmailConfigured,
   saveCampagnaLanding,
   saveCampagnaLocandina,
   sendCampagnaEmails,
 } from "../services/smshosting-email.js"
+import { isSmtpConfigured } from "../services/mailer.js"
 import { composeSmsText, SMS_MAX_CHARS } from "../lib/sms-campagne.js"
 import { sendSms, isSmsConfigured, isSmsSandboxMode } from "../services/sms.js"
 import { attiviInviiStore, type AttiviInvioRecipient } from "../store/attivi-invii.js"
@@ -2183,9 +2183,9 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
     const linkOfferta =
       String(body.linkOfferta ?? "").trim() || firstHttpUrl(text) || undefined
 
-    if (channel === "email" && !isSmshostingEmailConfigured()) {
+    if (channel === "email" && !isSmtpConfigured()) {
       return res.status(503).json({
-        message: "SMSHosting non configurato (SMSHOSTING_USER / SMSHOSTING_PASSWORD). Le campagne email non usano più la casella H2Sport.",
+        message: "Casella email non configurata (SMTP_HOST / SMTP_USER / SMTP_PASS).",
       })
     }
     const landing =

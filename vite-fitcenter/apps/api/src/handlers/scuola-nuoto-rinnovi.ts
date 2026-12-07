@@ -12,11 +12,8 @@ import {
 } from "../services/scuola-nuoto-rinnovi.js"
 import { sendSms, isSmsConfigured, isSmsSandboxMode } from "../services/sms.js"
 import { SMS_MAX_CHARS } from "../lib/sms-campagne.js"
-import {
-  addSmshostingEmailBlacklist,
-  isSmshostingEmailConfigured,
-  sendCampagnaEmails,
-} from "../services/smshosting-email.js"
+import { addSmshostingEmailBlacklist, sendCampagnaEmails } from "../services/smshosting-email.js"
+import { isSmtpConfigured } from "../services/mailer.js"
 import { campagneMailBody } from "../lib/mail-campagne.js"
 import { attiviInviiStore, type AttiviInvioRecipient } from "../store/attivi-invii.js"
 import { mailBlacklistStore } from "../store/mail-blacklist.js"
@@ -160,9 +157,9 @@ export async function postScuolaNuotoRinnoviInvia(req: Request, res: Response) {
     if (channel === "email" && !subject) {
       return res.status(400).json({ message: "Oggetto email obbligatorio" })
     }
-    if (channel === "email" && !isSmshostingEmailConfigured()) {
+    if (channel === "email" && !isSmtpConfigured()) {
       return res.status(503).json({
-        message: "SMSHosting non configurato. Le campagne email non usano più la casella H2Sport.",
+        message: "Casella email non configurata (SMTP_HOST / SMTP_USER / SMTP_PASS).",
       })
     }
     if (channel === "sms") {
