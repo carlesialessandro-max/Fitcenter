@@ -3287,6 +3287,7 @@ export async function getReferralPresentati(req: Request, res: Response) {
         idIscrizione: row.ReferralIDIscrizione != null ? String(row.ReferralIDIscrizione) : null,
         abbonamento: row.ReferralAbbDescrizione != null && String(row.ReferralAbbDescrizione).trim() !== "" ? String(row.ReferralAbbDescrizione) : null,
         dataPresentazione: sqlScalarDateToIso(row.ReferralDataPresentazione),
+        dataVendita: sqlScalarDateToIso(row.ReferralDataVendita),
         dataInizioAbb: sqlScalarDateToIso(row.ReferralDataInizio),
         dataFineAbb: sqlScalarDateToIso(row.ReferralDataFine),
         importoPagato: Number(row.ReferralImportoPagato ?? row.ReferralImportoAbb ?? 0) || 0,

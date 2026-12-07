@@ -28,8 +28,10 @@ export type ReferralPresentatiItem = {
   presentatoDaNome: string | null
   idIscrizione: string | null
   abbonamento: string | null
-  /** Data presentazione sul cliente (solo informativa; il mese filtra sulla data inizio abbonamento). */
+  /** Data presentazione sul cliente (solo informativa; il mese filtra sulla data vendita). */
   dataPresentazione: string | null
+  /** Data in cui la consulente ha registrato la vendita (DataOperazione). */
+  dataVendita: string | null
   dataInizioAbb: string | null
   dataFineAbb: string | null
   /** Importo pagato (ImportoPagato/Pagato/…), non solo listino. */

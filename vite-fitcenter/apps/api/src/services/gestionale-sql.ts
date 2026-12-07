@@ -1291,7 +1291,7 @@ function sqlExistsInvito7gg(tblA: string, userIdExpr: string, abbCols: Set<strin
   )`
 }
 
-/** Data vendita riga abbonamento (operazione / registrazione / inizio). */
+/** Data vendita riga: quando la consulente registra l’operazione (non DataInizio). */
 function sqlReferralAbbSaleDateExpr(alias: string, cols: Set<string>): string {
   const parts: string[] = []
   for (const logical of ["DataOperazione", "DataRegistrazione", "DataInizio"] as const) {
@@ -1302,21 +1302,11 @@ function sqlReferralAbbSaleDateExpr(alias: string, cols: Set<string>): string {
   return parts.length === 1 ? parts[0]! : `COALESCE(${parts.join(", ")})`
 }
 
-/** Periodo referral = data inizio abbonamento (ottobre non entra in settembre). */
-function sqlReferralAbbInizioExpr(alias: string, cols: Set<string>): string {
-  const parts: string[] = []
-  for (const logical of ["DataInizio", "DataOperazione"] as const) {
-    const ac = pickAbbColumnActual(cols, logical)
-    if (ac) parts.push(`CAST(${bracketSqlAliasColumn(alias, ac)} AS DATE)`)
-  }
-  if (parts.length === 0) return sqlReferralAbbSaleDateExpr(alias, cols)
-  return parts.length === 1 ? parts[0]! : `COALESCE(${parts.join(", ")})`
-}
-
 /**
- * Referral: sempre con socio presentatore (IDPresentatore). Il mese è la data inizio
- * abbonamento: se c’è «Presentato da» e in quel mese parte un abbonamento (non rinnovo, non danza)
- * è un referral, anche se la data presentazione è di mesi prima. Senza presentatore non è un referral.
+ * Referral: sempre con socio presentatore (IDPresentatore). Il mese è la data in cui
+ * la consulente registra la vendita (DataOperazione / DataRegistrazione), anche se
+ * l’abbonamento inizia il mese dopo. Serve «Presentato da» e un abbonamento in quel mese
+ * (non rinnovo, non danza). Senza presentatore non è un referral.
  * `venditoreUtenteIds` vuoto: nessun filtro venditore. Con ID: filtro su colonna venditore.
  */
 export async function queryReferralPresentati(
@@ -1375,10 +1365,10 @@ export async function queryReferralPresentati(
     const x = alias
     const vendLine =
       vendCol != null && !noVendorFilter ? `${x}.[${vendCol}] IN (${params}) AND ` : ""
-    const startDate = sqlReferralAbbInizioExpr(x, abbCols)
-    // Periodo = DataInizio abbonamento (un OPEN di ottobre non entra in settembre).
-    const abbInPeriod = `${startDate} >= CAST(@from AS DATE)
-    AND ${startDate} < CAST(@to AS DATE)
+    const saleDate = sqlReferralAbbSaleDateExpr(x, abbCols)
+    // Periodo = data registrazione vendita (OPEN inserito a dicembre con inizio gennaio conta a dicembre).
+    const abbInPeriod = `${saleDate} >= CAST(@from AS DATE)
+    AND ${saleDate} < CAST(@to AS DATE)
     AND `
     return `
     ${x}.[IDUtente] = u.[IDUtente]
@@ -1399,6 +1389,7 @@ SELECT
   pres.[Cognome] AS SocioPresentatoreCognome,
   pres.[Nome] AS SocioPresentatoreNome,
   a.[IDIscrizione] AS ReferralIDIscrizione,
+  a.[DataVendita] AS ReferralDataVendita,
   a.[DataInizio] AS ReferralDataInizio,
   a.[DataFine] AS ReferralDataFine,
   a.[PagatoEff] AS ReferralImportoPagato,
@@ -1416,6 +1407,7 @@ OUTER APPLY (
 CROSS APPLY (
   SELECT TOP 1
     x.[IDIscrizione],
+    ${sqlReferralAbbSaleDateExpr("x", abbCols)} AS DataVendita,
     x.[DataInizio],
     x.[DataFine],
     ${pag("x")} AS PagatoEff,
@@ -1441,6 +1433,7 @@ SELECT
   pres.[Cognome] AS SocioPresentatoreCognome,
   pres.[Nome] AS SocioPresentatoreNome,
   a.[IDIscrizione] AS ReferralIDIscrizione,
+  a.[DataVendita] AS ReferralDataVendita,
   a.[DataInizio] AS ReferralDataInizio,
   a.[DataFine] AS ReferralDataFine,
   a.[PagatoEff] AS ReferralImportoPagato,
@@ -1458,6 +1451,7 @@ OUTER APPLY (
 CROSS APPLY (
   SELECT TOP 1
     x.[IDIscrizione],
+    ${sqlReferralAbbSaleDateExpr("x", abbCols)} AS DataVendita,
     x.[DataInizio],
     x.[DataFine],
     ${pag("x")} AS PagatoEff,

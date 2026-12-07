@@ -72,9 +72,9 @@ export function Referral() {
       <div>
         <h1 className="text-xl font-semibold tracking-tight text-zinc-100">Referral (porta un amico)</h1>
         <p className="mt-1 text-sm text-zinc-500">
-          Chi ha «Presentato da» e in questo mese parte un abbonamento (non un rinnovo, non danza) è un referral,
-          anche se la presentazione è di mesi prima. Senza «Presentato da» non è un referral. L’invito 7 giorni
-          convertito nello stesso mese resta un referral.
+          Chi ha «Presentato da» e in questo mese la consulente registra la vendita è un referral, anche se
+          l’abbonamento inizia il mese dopo e la presentazione è di mesi prima. Non contano rinnovi e danza.
+          Senza «Presentato da» non è un referral.
           {role === "admin" ? (
             <> Admin: scegli «Tutti i venditori» o una consulente per filtrare le vendite attribuite.</>
           ) : (
@@ -151,12 +151,12 @@ export function Referral() {
         <p className="text-sm text-red-400">{(query.error as Error).message}</p>
       ) : filtered.length === 0 ? (
         <p className="text-sm text-zinc-500">
-          Nessun referral nel mese: serve «Presentato da» e un abbonamento che parte nel mese (non un rinnovo, non danza)
+          Nessun referral nel mese: serve «Presentato da» e una vendita registrata nel mese (non un rinnovo, non danza)
           {role === "admin" && !adminTutti ? " (venditore selezionato)" : ""}. SQL non disponibile se la lista resta vuota dopo il deploy.
         </p>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-zinc-800">
-          <table className="w-full min-w-[1060px] border-collapse text-left text-sm">
+          <table className="w-full min-w-[1180px] border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-zinc-800 bg-zinc-900/80 text-xs uppercase tracking-wide text-zinc-500">
                 <th className="px-3 py-2 font-medium">Cliente</th>
@@ -165,6 +165,7 @@ export function Referral() {
                 <th className="px-3 py-2 font-medium">Presentato da</th>
                 <th className="px-3 py-2 font-medium">Contatti</th>
                 <th className="px-3 py-2 font-medium">Abbonamento</th>
+                <th className="px-3 py-2 font-medium">Data vendita</th>
                 <th className="px-3 py-2 font-medium">Inizio / fine</th>
                 <th className="px-3 py-2 text-right font-medium">Totale pagato (mese)</th>
                 <th className="px-3 py-2 text-right font-medium">Pagato (riga)</th>
@@ -202,6 +203,9 @@ export function Referral() {
                   <td className="px-3 py-2 text-zinc-300">
                     {it.abbonamento ?? <span className="text-zinc-600">—</span>}
                     {it.idIscrizione ? <div className="text-xs text-zinc-600">Iscr. {it.idIscrizione}</div> : null}
+                  </td>
+                  <td className="px-3 py-2 whitespace-nowrap text-zinc-400 tabular-nums">
+                    {it.dataVendita ? fmtDateIt(it.dataVendita) : <span className="text-zinc-600">—</span>}
                   </td>
                   <td className="px-3 py-2 text-zinc-400">
                     {fmtDateIt(it.dataInizioAbb)} → {fmtDateIt(it.dataFineAbb)}
