@@ -425,7 +425,9 @@ function DashboardTab() {
               convenzioni si prendono dalle fatture emesse in Fatture in Cloud. I rimborsi utenze a Big Food riducono le
               utenze nel mese di competenza indicato in fattura, non in quello di emissione: un rimborso di gennaio per
               consumi di dicembre 2025 resta sul 2025. Le bollette Italpower, Tip energia, TIP POWEReGAS, Tres Energia e
-              Sima energia stanno sul mese prima della fattura; Publiacqua si spezza sui mesi di consumo.
+              Sima energia stanno sul mese prima della fattura; Publiacqua si spezza sui mesi di consumo. Bracali e
+              Mangiavacchi (collaboratrici sportive) fatturano i primi del mese dopo: una fattura del 4–5 dicembre
+              conta su novembre.
             </p>
             <p className="mt-1">I totali aziendali restano complessivi anche quando si seleziona un reparto nel filtro.</p>
           </div>
@@ -1446,9 +1448,11 @@ function RegistroTab() {
         Utenze: Italpower, Tip energia, TIP POWEReGAS, Tres Energia e Sima energia vanno nel mese prima della fattura
         (giugno → maggio). Publiacqua, se in descrizione c’è il periodo, spezza l’importo su quei mesi; altrimenti sui
         due mesi precedenti la fattura. Trasteel Energy: se in fattura ci sono le date di competenza, spezza su quei
-        mesi; altrimenti metà giugno e metà luglio. Professionisti con ritenuta d’acconto: in costo va il totale
-        documento (imponibile + IVA), non l’importo in scadenza: la ritenuta la versiamo noi allo Stato, quindi è
-        comunque un costo. Al prossimo scarico da Fatture in Cloud gli importi già presenti vengono riallineati.
+        mesi; altrimenti metà giugno e metà luglio. Collaboratrici sportive (Bracali, Mangiavacchi): se la fattura è
+        nei primi 10 giorni del mese, la competenza è il mese precedente (dicembre → novembre), perché fatturano il
+        lavoro del mese prima. Professionisti con ritenuta d’acconto: in costo va il totale documento (imponibile +
+        IVA), non l’importo in scadenza: la ritenuta la versiamo noi allo Stato, quindi è comunque un costo. Al
+        prossimo scarico da Fatture in Cloud gli importi già presenti vengono riallineati.
       </p>
       {ficOpen && (
         <div className="space-y-2 rounded-2xl border border-zinc-800 bg-zinc-900/30 p-4 text-sm text-zinc-300">

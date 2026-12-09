@@ -437,10 +437,12 @@ async function listType(token: string, companyId: number, type: string, from: st
 export async function listAcquistiMese(cfg: FicConfig, mese: string): Promise<FicDoc[]> {
   if (!cfg.companyId) throw Object.assign(new Error("Azienda Fatture in Cloud non selezionata"), { status: 400 })
   const { from, to } = monthBounds(mese)
+  // Collaboratrici sportive (Bracali, Mangiavacchi): fattura nei primi giorni del mese dopo.
+  const toExt = shiftIsoDays(to, 10)
   const seen = new Set<number>()
   const out: FicDoc[] = []
   for (const type of TYPES) {
-    const rows = await listType(cfg.accessToken, cfg.companyId, type, from, to)
+    const rows = await listType(cfg.accessToken, cfg.companyId, type, from, toExt)
     for (const row of rows) {
       if (seen.has(row.id)) continue
       seen.add(row.id)

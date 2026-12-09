@@ -7,6 +7,8 @@ export type AmmFornitoreQuoteSeed = {
   label: string
   quote: AmmQuota[]
   stagionale?: AmmStagionaleFornitore
+  /** Fattura i primi del mese dopo quello lavorato (come le collaboratrici sportive). */
+  collabSportivaMesePrec?: boolean
 }
 
 function q(repartoId: string, percentuale = 100): AmmQuota[] {
@@ -34,8 +36,13 @@ export const FORNITORI_QUOTE_SEED: AmmFornitoreQuoteSeed[] = [
   { match: ["technogym"], label: "Technogym", quote: q("palestra-sala-pesi") },
   { match: ["de lage landen", "delage landen", "delagelanden"], label: "De Lage Landen", quote: q("palestra-sala-pesi") },
   { match: ["aquafitnes", "aquafitness"], label: "Aquafitnes", quote: q("corsi-acqua") },
-  { match: ["bracali"], label: "Bracali", quote: q("corsi-acqua") },
-  { match: ["mangiavacchi"], label: "Mangiavacchi", quote: q("pulizie") },
+  { match: ["bracali"], label: "Bracali", quote: q("corsi-acqua"), collabSportivaMesePrec: true },
+  {
+    match: ["mangiavacchi"],
+    label: "Mangiavacchi",
+    quote: q("personale-condiviso"),
+    collabSportivaMesePrec: true,
+  },
   {
     match: ["ramo rappresentanze", "ra.mo", "ra mo", "ramo"],
     label: "RA.MO",
@@ -154,6 +161,11 @@ export function seedFornitore(nome: string): AmmFornitoreQuoteSeed | null {
   return hits.sort((a, b) => compact(b.match[0] ?? "").length - compact(a.match[0] ?? "").length)[0] ?? null
 }
 
+/** Bracali, Mangiavacchi: la fattura dei primi del mese conta sul mese precedente. */
+export function isCollabSportivaMesePrec(nome: string): boolean {
+  return seedFornitore(nome)?.collabSportivaMesePrec === true
+}
+
 /** Ripartizione “secchio” dello scarico FIC, non una scelta dell’utente. */
 export function isQuoteDumpDefault(quote: AmmQuota[] | undefined | null): boolean {
   if (!quote || quote.length !== 1) return false
@@ -203,6 +215,9 @@ export function resolveQuoteFornitore(opts: {
       spese: opts.spese,
       excludeSpesaId: opts.excludeSpesaId,
     })
+  }
+  if (seed?.collabSportivaMesePrec && seed.quote?.length) {
+    return seed.quote.map((x) => ({ ...x }))
   }
   const mem = (opts.remembered ?? []).filter((x) => x.repartoId && Number(x.percentuale) > 0)
   if (mem.length && !isQuoteDumpDefault(mem)) {

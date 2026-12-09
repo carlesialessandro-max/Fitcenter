@@ -597,6 +597,15 @@ export const ammCostiStore = {
     const d = load()
     let n = 0
     for (const s of d.spese) {
+      const seed = seedFornitore(s.fornitore)
+      if (seed?.collabSportivaMesePrec && seed.quote?.length && !s.quoteEccezione) {
+        if (!quotesMatch(s.quote, seed.quote)) {
+          s.quote = seed.quote.map((x) => ({ ...x }))
+          s.updatedAt = nowIso()
+          n += 1
+        }
+        continue
+      }
       if (!isQuoteDumpDefault(s.quote)) continue
       const q = resolveQuoteFornitore({
         nome: s.fornitore,

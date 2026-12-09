@@ -1,4 +1,7 @@
-import { fornitoreMatch } from "./amministrazione-fornitori-quote.js"
+import { fornitoreMatch, isCollabSportivaMesePrec } from "./amministrazione-fornitori-quote.js"
+
+/** Fattura nei primi N giorni del mese successivo a quello lavorato. */
+const COLLAB_SPORTIVA_INIZIO_MESE_GIORNI = 10
 
 /** Bollette luce/gas: la fattura del mese N è il consumo del mese N−1. */
 const ENERGIA_MENO_UNO = [
@@ -200,6 +203,13 @@ export function ripartoCompetenza(s: {
 
   if (isUtenzaEnergiaMenoUno(s.fornitore)) {
     return [{ mese: shiftYm(invoiceYm, -1), importo: s.totale }]
+  }
+
+  if (isCollabSportivaMesePrec(s.fornitore)) {
+    const day = Number(String(s.dataDocumento ?? "").slice(8, 10))
+    if (Number.isFinite(day) && day >= 1 && day <= COLLAB_SPORTIVA_INIZIO_MESE_GIORNI) {
+      return [{ mese: shiftYm(invoiceYm, -1), importo: s.totale }]
+    }
   }
 
   const testoPeriodo = `${s.descrizione ?? ""} ${s.numeroDocumento ?? ""}`
