@@ -1327,6 +1327,7 @@ export function Corsi() {
       const rows = (body as any)?.rowsAffected
       const mode = (body as any)?.mode
       const rimosse = Number((body as any)?.prenotazioniRimosse ?? 0) || 0
+      const omaggi = Number((body as any)?.omaggiReintegrati ?? 0) || 0
       const apiMsg = (body as any)?.message ? String((body as any)?.message) : null
       const bodyPreview = (() => {
         try {
@@ -1339,7 +1340,9 @@ export function Corsi() {
       })()
       const rimosseTxt =
         vars?.blocked && rimosse > 0
-          ? `, cancellate ${rimosse} prenotazion${rimosse === 1 ? "e" : "i"}`
+          ? `, cancellate ${rimosse} prenotazion${rimosse === 1 ? "e" : "i"}${
+              omaggi > 0 ? `, reintegrat${omaggi === 1 ? "o" : "i"} ${omaggi} omagg${omaggi === 1 ? "io" : "i"}` : ""
+            }`
           : ""
       const msg = eMsg
         ? `KO: ${eMsg}`
@@ -2125,8 +2128,8 @@ export function Corsi() {
                                       const n = daLiberare.length
                                       const ok = window.confirm(
                                         n === 1
-                                          ? `C'è 1 prenotazione (${nomi}). Bloccando il corso verrà cancellata, così il cliente potrà prenotare un altro corso. Continuare?`
-                                          : `Ci sono 2 prenotazioni (${nomi}). Bloccando il corso verranno cancellate, così i clienti potranno prenotare un altro corso. Continuare?`,
+                                          ? `C'è 1 prenotazione (${nomi}). Bloccando il corso verrà cancellata e l'omaggio verrà reintegrato, così il cliente potrà prenotare un altro corso. Continuare?`
+                                          : `Ci sono 2 prenotazioni (${nomi}). Bloccando il corso verranno cancellate e gli omaggi verranno reintegrati, così i clienti potranno prenotare un altro corso. Continuare?`,
                                       )
                                       if (!ok) return
                                     }

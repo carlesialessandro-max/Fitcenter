@@ -94,6 +94,68 @@ function rowsAffectedOf(r: { rowsAffected?: number[] } | null | undefined): numb
   return Number(a[a.length - 1] ?? 0) || 0
 }
 
+function fmtItHm(sqlDt: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(String(sqlDt ?? "").trim())
+  if (!m) return String(sqlDt ?? "").trim()
+  return `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}`
+}
+
+function fmtItNow(): string {
+  const d = new Date()
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+
+/** Come il gestionale: scala PrenotazioniUsate e annota REINTEGRAZIONE sulla riga omaggio. */
+async function reintegraOmaggioPrenotazione(opts: {
+  pool: sql.ConnectionPool
+  idUtente: number
+  idPren: number
+  origineTipo: string | null
+  origineId: number | null
+  dataInizio: string
+  dataFine: string
+}): Promise<boolean> {
+  const { pool, idUtente, idPren, origineTipo, origineId, dataInizio, dataFine } = opts
+  const msg =
+    `REINTEGRAZIONE: decrementato 1 omaggio usato per eliminazione prenotazione dal ${fmtItHm(dataInizio)} al ${fmtItHm(dataFine)}` +
+    ` - Operatore: WEB - Data: ${fmtItNow()}`
+  const noteSql = `
+    CONVERT(varchar(max),
+      ISNULL(CONVERT(varchar(max), [Note]), N'')
+      + CASE WHEN NULLIF(CONVERT(varchar(max), [Note]), N'') IS NULL THEN N'' ELSE CHAR(13)+CHAR(10) END
+      + @msg
+    )`
+  const setSql = `
+    SET [PrenotazioniUsate] = [PrenotazioniUsate] - 1,
+        [Note] = ${noteSql}
+    WHERE [PrenotazioniUsate] > 0`
+
+  if (String(origineTipo ?? "").trim().toUpperCase() === "O" && origineId != null && origineId > 0) {
+    const rr = await pool
+      .request()
+      .input("idOm", sql.Int, origineId)
+      .input("msg", sql.NVarChar(400), msg)
+      .query(`UPDATE dbo.IscrizioniOmaggioPrenotazione ${setSql} AND [IDIscrizioniOmaggio] = @idOm;`)
+    if (rowsAffectedOf(rr) > 0) return true
+  }
+
+  const fallback = await pool
+    .request()
+    .input("idUtente", sql.Int, idUtente)
+    .input("idPren", sql.Int, idPren)
+    .input("inizio", sql.VarChar(19), dataInizio.slice(0, 19).replace("T", " "))
+    .input("msg", sql.NVarChar(400), msg)
+    .query(`
+      UPDATE TOP (1) dbo.IscrizioniOmaggioPrenotazione
+      ${setSql}
+        AND [IDUtente] = @idUtente
+        AND [IDPrenotazione] = @idPren
+        AND CAST(TRY_CONVERT(datetime, @inizio, 120) AS date) BETWEEN CAST([DataInizio] AS date) AND CAST(ISNULL([DataFine], '99991231') AS date);
+    `)
+  return rowsAffectedOf(fallback) > 0
+}
+
 async function rimuoviPrenotazioniPocheSuBlocco(opts: {
   pool: sql.ConnectionPool
   piQ: string
@@ -102,15 +164,31 @@ async function rimuoviPrenotazioniPocheSuBlocco(opts: {
   colIdUtente: string | null
   colDataInizio: string
   colDataFine: string
+  colOrigineTipo: string | null
+  colOrigineId: string | null
   idLez: number
   idPren: number
   giorno: string
   oraInizio: string
   oraFine: string
-}): Promise<number> {
-  const { pool, piQ, colIdLez, colIdPren, colIdUtente, colDataInizio, colDataFine, idLez, idPren, giorno, oraInizio, oraFine } =
-    opts
-  if (!colIdUtente) return 0
+}): Promise<{ deleted: number; omaggiReintegrati: number }> {
+  const {
+    pool,
+    piQ,
+    colIdLez,
+    colIdPren,
+    colIdUtente,
+    colDataInizio,
+    colDataFine,
+    colOrigineTipo,
+    colOrigineId,
+    idLez,
+    idPren,
+    giorno,
+    oraInizio,
+    oraFine,
+  } = opts
+  if (!colIdUtente) return { deleted: 0, omaggiReintegrati: 0 }
 
   const slotParts = (includePren: boolean) => {
     const parts = [
@@ -124,38 +202,72 @@ async function rimuoviPrenotazioniPocheSuBlocco(opts: {
     return parts
   }
 
+  const bindSlot = (req: sql.Request, includePren: boolean) => {
+    req.input("idLez", sql.Int, idLez).input("giorno", sql.Date, giorno).input("oi", sql.VarChar(5), oraInizio).input("of", sql.VarChar(5), oraFine)
+    if (includePren) req.input("idPren", sql.Int, idPren)
+    return req
+  }
+
   const countWhere = async (includePren: boolean): Promise<{ n: number; where: string[] }> => {
     const where = slotParts(includePren)
-    const req = pool
-      .request()
-      .input("idLez", sql.Int, idLez)
-      .input("giorno", sql.Date, giorno)
-      .input("oi", sql.VarChar(5), oraInizio)
-      .input("of", sql.VarChar(5), oraFine)
-    if (includePren) req.input("idPren", sql.Int, idPren)
-    const rr = await req.query(`SELECT COUNT(1) AS c FROM ${piQ} WHERE ${where.join(" AND ")};`)
+    const rr = await bindSlot(pool.request(), includePren).query(`SELECT COUNT(1) AS c FROM ${piQ} WHERE ${where.join(" AND ")};`)
     const n = Number((rr.recordset?.[0] as { c?: number } | undefined)?.c ?? 0) || 0
     return { n, where }
   }
 
+  let includePren = true
   let { n, where } = await countWhere(true)
   if (n === 0) {
     const relaxed = await countWhere(false)
     n = relaxed.n
     where = relaxed.where
+    includePren = false
   }
-  if (n < 1 || n > MAX_PRENOTAZIONI_DA_RIMUOVERE_SU_BLOCCO) return 0
+  if (n < 1 || n > MAX_PRENOTAZIONI_DA_RIMUOVERE_SU_BLOCCO) return { deleted: 0, omaggiReintegrati: 0 }
 
-  const delReq = pool
-    .request()
-    .input("idLez", sql.Int, idLez)
-    .input("idPren", sql.Int, idPren)
-    .input("giorno", sql.Date, giorno)
-    .input("oi", sql.VarChar(5), oraInizio)
-    .input("of", sql.VarChar(5), oraFine)
-  const dr = await delReq.query(`DELETE FROM ${piQ} WHERE ${where.join(" AND ")};`)
+  const selCols = [
+    `[${colIdUtente}] AS idUtente`,
+    `[${colIdPren}] AS idPren`,
+    `CONVERT(varchar(19), [${colDataInizio}], 120) AS dataInizio`,
+    `CONVERT(varchar(19), [${colDataFine}], 120) AS dataFine`,
+    colOrigineTipo ? `[${colOrigineTipo}] AS origineTipo` : `CAST(NULL AS varchar(4)) AS origineTipo`,
+    colOrigineId ? `CAST([${colOrigineId}] AS int) AS origineId` : `CAST(NULL AS int) AS origineId`,
+  ]
+  const rows = ((
+    await bindSlot(pool.request(), includePren).query(`SELECT ${selCols.join(", ")} FROM ${piQ} WHERE ${where.join(" AND ")};`)
+  ).recordset ?? []) as Array<{
+    idUtente?: number
+    idPren?: number
+    dataInizio?: string
+    dataFine?: string
+    origineTipo?: string | null
+    origineId?: number | null
+  }>
+
+  let omaggiReintegrati = 0
+  for (const row of rows) {
+    const idU = Number(row.idUtente)
+    const idP = Number(row.idPren)
+    if (!Number.isFinite(idU) || idU <= 0 || !Number.isFinite(idP) || idP <= 0) continue
+    try {
+      const ok = await reintegraOmaggioPrenotazione({
+        pool,
+        idUtente: idU,
+        idPren: idP,
+        origineTipo: row.origineTipo != null ? String(row.origineTipo) : null,
+        origineId: Number(row.origineId) > 0 ? Number(row.origineId) : null,
+        dataInizio: String(row.dataInizio ?? ""),
+        dataFine: String(row.dataFine ?? ""),
+      })
+      if (ok) omaggiReintegrati += 1
+    } catch {
+      // best-effort: la prenotazione va comunque cancellata
+    }
+  }
+
+  const dr = await bindSlot(pool.request(), includePren).query(`DELETE FROM ${piQ} WHERE ${where.join(" AND ")};`)
   const deleted = rowsAffectedOf(dr)
-  return deleted > 0 ? deleted : n
+  return { deleted: deleted > 0 ? deleted : n, omaggiReintegrati }
 }
 
 export async function postBloccaCorso(req: Request, res: Response) {
@@ -265,11 +377,14 @@ export async function postBloccaCorso(req: Request, res: Response) {
         if (piCols.size === 0) {
           piCols = new Set<string>([
             "idprenotazioneiscrizione",
+            "idpiscrizione",
             "idprenotazione",
             "idprenotazionelezione",
             "idutente",
             "datainizio",
             "datafine",
+            "originetipo",
+            "origineid",
           ])
         }
         const colIdPren = pickFirstCol(piCols, ["IDPrenotazione", "IdPrenotazione"])
@@ -324,6 +439,7 @@ export async function postBloccaCorso(req: Request, res: Response) {
     if (piCols.size === 0) {
       piCols = new Set<string>([
         "idprenotazioneiscrizione",
+        "idpiscrizione",
         "idprenotazione",
         "idprenotazionelezione",
         "idutente",
@@ -334,6 +450,8 @@ export async function postBloccaCorso(req: Request, res: Response) {
         "importo",
         "canale",
         "idoperatore",
+        "originetipo",
+        "origineid",
       ])
     }
     const colIdPren = pickFirstCol(piCols, ["IDPrenotazione", "IdPrenotazione"])
@@ -344,8 +462,10 @@ export async function postBloccaCorso(req: Request, res: Response) {
     const colDataOp = pickFirstCol(piCols, ["DataOperazione", "DataOperazionePrenotazioneIscrizione", "DataModifica", "UpdatedAt"])
     const colNote = pickFirstCol(piCols, ["Note", "Nota", "Descrizione", "Motivo"])
     const colImporto = pickFirstCol(piCols, ["Importo", "Costo", "Prezzo", "Totale", "ImportoWEB", "ImportoTotem"])
-    const colCanale = pickFirstCol(piCols, ["Canale", "Origine", "Fonte", "Tipo"])
+    const colCanale = pickFirstCol(piCols, ["Canale", "Fonte"])
     const colOperatore = pickFirstCol(piCols, ["IDOperatore", "IdOperatore", "OperatoreId"])
+    const colOrigineTipo = pickFirstCol(piCols, ["OrigineTipo"])
+    const colOrigineId = pickFirstCol(piCols, ["OrigineID", "OrigineId"])
 
     // Non richiediamo un ID identity (IDPrenotazioneIscrizione): non serve per INSERT/DELETE e può avere nomi diversi.
     if (!colIdPren || !colIdLez || !colDataInizio || !colDataFine) {
@@ -383,8 +503,9 @@ export async function postBloccaCorso(req: Request, res: Response) {
 
     if (blocked) {
       let prenotazioniRimosse = 0
+      let omaggiReintegrati = 0
       try {
-        prenotazioniRimosse = await rimuoviPrenotazioniPocheSuBlocco({
+        const rimossi = await rimuoviPrenotazioniPocheSuBlocco({
           pool: p,
           piQ,
           colIdLez,
@@ -392,14 +513,19 @@ export async function postBloccaCorso(req: Request, res: Response) {
           colIdUtente,
           colDataInizio,
           colDataFine,
+          colOrigineTipo,
+          colOrigineId,
           idLez: idCorso,
           idPren: idPrenotazione,
           giorno,
           oraInizio,
           oraFine,
         })
+        prenotazioniRimosse = rimossi.deleted
+        omaggiReintegrati = rimossi.omaggiReintegrati
       } catch {
         prenotazioniRimosse = 0
+        omaggiReintegrati = 0
       }
 
       // Inserisce blocco se non esiste già.
@@ -533,6 +659,7 @@ export async function postBloccaCorso(req: Request, res: Response) {
         ok: true,
         rowsAffected: affected,
         prenotazioniRimosse,
+        omaggiReintegrati,
         table: rawPi,
         giorno,
         oraInizio,
