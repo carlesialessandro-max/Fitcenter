@@ -1359,10 +1359,10 @@ function sqlExistsPriorUsefulAbb(
 /**
  * Referral: sempre con socio presentatore (IDPresentatore). Il mese è la data in cui
  * la consulente registra la vendita (DataOperazione / DataRegistrazione), anche se
- * l’abbonamento inizia il mese dopo. Cartella NUOVI = referral; cartella RINNOVI = no.
- * Unica eccezione: categoria PACCHETTI INGRESSI (sta sotto NUOVI anche se è un rinnovo) →
- * si guarda se c’è un abbonamento utile in corso o scaduto da meno di 12 mesi.
- * Invito-prove e danza non contano. Senza presentatore non è un referral.
+ * l’abbonamento inizia il mese dopo. La cartella RINNOVI in gestionale è solo sugli annuali:
+ * un semestrale, un pacchetto ingressi o un cambio piano finiscono spesso in NUOVI anche se
+ * sono un rinnovo. Per questo si guarda se c’è già un abbonamento utile in corso o scaduto da
+ * meno di 12 mesi (invito-prove e tesseramenti non contano). Senza presentatore non è un referral.
  * `venditoreUtenteIds` vuoto: nessun filtro venditore. Con ID: filtro su colonna venditore.
  */
 export async function queryReferralPresentati(
@@ -1401,17 +1401,6 @@ export async function queryReferralPresentati(
   const catSel = catCol
     ? `CAST(${bracketSqlAliasColumn("x", catCol)} AS NVARCHAR(200))`
     : `CAST(NULL AS NVARCHAR(200))`
-  const macroU = `UPPER(ISNULL(a.[ReferralMacro], N''))`
-  const catU = `UPPER(ISNULL(a.[ReferralCategoria], N''))`
-  const isPacchettiIngressi = `(
-    ${catU} LIKE N'%PACCHETTI INGRESSI%'
-    OR ${macroU} LIKE N'%PACCHETTI INGRESSI%'
-  )`
-  const isNuoviNonPacchetto = `(
-    ${macroU} LIKE N'%NUOVI%'
-    AND ${macroU} NOT LIKE N'%RINNOV%'
-    AND NOT ${isPacchettiIngressi}
-  )`
   const hasPresenter = `(u.[${colPres}] IS NOT NULL AND ISNULL(u.[${colPres}], 0) <> 0)`
   const qualifyReferral = (excludePrev: string) => {
     const existsPrior = sqlExistsPriorUsefulAbb(
@@ -1422,8 +1411,8 @@ export async function queryReferralPresentati(
       abbCols,
       excludePrev
     )
-    // NUOVI (non pacchetto) = sì. Pacchetti ingressi e cartella RINNOVI: sì solo se non c’è un utile entro 12 mesi.
-    return `(${hasPresenter} AND (${isNuoviNonPacchetto} OR NOT ${existsPrior}))`
+    // Semestrale/pacchetto in NUOVI resta un rinnovo se c’è già un utile entro 12 mesi.
+    return `(${hasPresenter} AND NOT ${existsPrior})`
   }
 
   const mkReq = () => {
