@@ -1322,9 +1322,8 @@ function sqlReferralAbbSaleDateExpr(alias: string, cols: Set<string>): string {
 }
 
 /**
- * Rinnovo = cartella RINNOVI, oppure un abbonamento utile ancora in corso / scaduto da meno di 12 mesi.
- * Invito-prove, tesseramenti e abbonamenti vecchi di anni non contano: un ex iscritto con «Presentato da»
- * e vendita in cartella NUOVI è un referral.
+ * Abbonamento utile precedente (non invito-prove, non tesseramento).
+ * Vale solo se è ancora in corso o scaduto da meno di 12 mesi: un rientro dopo anni non è un rinnovo.
  */
 function sqlExistsPriorUsefulAbb(
   tblA: string,
@@ -1360,9 +1359,10 @@ function sqlExistsPriorUsefulAbb(
 /**
  * Referral: sempre con socio presentatore (IDPresentatore). Il mese è la data in cui
  * la consulente registra la vendita (DataOperazione / DataRegistrazione), anche se
- * l’abbonamento inizia il mese dopo. Serve «Presentato da» e un abbonamento utile in quel mese
- * (non rinnovo, non danza, non invito-prove). Chi aveva un abbonamento utile negli ultimi 12 mesi
- * non è un referral; un rientro dopo anni sì. Senza presentatore non è un referral.
+ * l’abbonamento inizia il mese dopo. Cartella NUOVI = referral; cartella RINNOVI = no.
+ * Unica eccezione: categoria PACCHETTI INGRESSI (sta sotto NUOVI anche se è un rinnovo) →
+ * si guarda se c’è un abbonamento utile in corso o scaduto da meno di 12 mesi.
+ * Invito-prove e danza non contano. Senza presentatore non è un referral.
  * `venditoreUtenteIds` vuoto: nessun filtro venditore. Con ID: filtro su colonna venditore.
  */
 export async function queryReferralPresentati(
@@ -1401,10 +1401,16 @@ export async function queryReferralPresentati(
   const catSel = catCol
     ? `CAST(${bracketSqlAliasColumn("x", catCol)} AS NVARCHAR(200))`
     : `CAST(NULL AS NVARCHAR(200))`
-  const notRinnoviCartella = `(
-    UPPER(ISNULL(a.[ReferralMacro], N'')) NOT LIKE N'%RINNOVI%'
-    AND UPPER(ISNULL(a.[ReferralCategoria], N'')) NOT LIKE N'%RINNOVI%'
-    AND UPPER(ISNULL(a.[AbbDescrCombined], N'')) NOT LIKE N'%RINNOV%'
+  const macroU = `UPPER(ISNULL(a.[ReferralMacro], N''))`
+  const catU = `UPPER(ISNULL(a.[ReferralCategoria], N''))`
+  const isPacchettiIngressi = `(
+    ${catU} LIKE N'%PACCHETTI INGRESSI%'
+    OR ${macroU} LIKE N'%PACCHETTI INGRESSI%'
+  )`
+  const isNuoviNonPacchetto = `(
+    ${macroU} LIKE N'%NUOVI%'
+    AND ${macroU} NOT LIKE N'%RINNOV%'
+    AND NOT ${isPacchettiIngressi}
   )`
   const hasPresenter = `(u.[${colPres}] IS NOT NULL AND ISNULL(u.[${colPres}], 0) <> 0)`
   const qualifyReferral = (excludePrev: string) => {
@@ -1416,7 +1422,8 @@ export async function queryReferralPresentati(
       abbCols,
       excludePrev
     )
-    return `(${hasPresenter} AND ${notRinnoviCartella} AND NOT ${existsPrior})`
+    // NUOVI (non pacchetto) = sì. Pacchetti ingressi e cartella RINNOVI: sì solo se non c’è un utile entro 12 mesi.
+    return `(${hasPresenter} AND (${isNuoviNonPacchetto} OR NOT ${existsPrior}))`
   }
 
   const mkReq = () => {

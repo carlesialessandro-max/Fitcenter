@@ -73,9 +73,10 @@ export function Referral() {
         <h1 className="text-xl font-semibold tracking-tight text-zinc-100">Referral (porta un amico)</h1>
         <p className="mt-1 text-sm text-zinc-500">
           Chi ha «Presentato da» e in questo mese la consulente registra la vendita è un referral, anche se
-          l’abbonamento inizia il mese dopo e la presentazione è di mesi prima. Non contano rinnovi (chi aveva
-          già un abbonamento utile negli ultimi 12 mesi), invito-prove e danza. Senza «Presentato da» non è un
-          referral.
+          l’abbonamento inizia il mese dopo. Conta la cartella NUOVI / RINNOVI. Unica eccezione: i pacchetti
+          ingressi (stanno sotto NUOVI anche se sono un rinnovo) — sono referral solo se non c’è un abbonamento
+          utile in corso o scaduto da meno di 12 mesi. Non contano invito-prove e danza. Senza «Presentato da»
+          non è un referral.
           {role === "admin" ? (
             <> Admin: scegli «Tutti i venditori» o una consulente per filtrare le vendite attribuite.</>
           ) : (
@@ -152,7 +153,7 @@ export function Referral() {
         <p className="text-sm text-red-400">{(query.error as Error).message}</p>
       ) : filtered.length === 0 ? (
         <p className="text-sm text-zinc-500">
-          Nessun referral nel mese: serve «Presentato da» e una prima vendita utile nel mese (non un rinnovo, non danza)
+          Nessun referral nel mese: serve «Presentato da» e una vendita NUOVI nel mese (i pacchetti ingressi solo se non c’è un abbonamento utile entro 12 mesi; non danza, non invito-prove)
           {role === "admin" && !adminTutti ? " (venditore selezionato)" : ""}. SQL non disponibile se la lista resta vuota dopo il deploy.
         </p>
       ) : (
