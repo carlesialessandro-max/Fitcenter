@@ -1302,11 +1302,35 @@ function sqlReferralAbbSaleDateExpr(alias: string, cols: Set<string>): string {
   return parts.length === 1 ? parts[0]! : `COALESCE(${parts.join(", ")})`
 }
 
+/** Rinnovo = cartella RINNOVI, oppure già un abbonamento utile prima di questa vendita (invito/prova/tesseramento non contano). */
+function sqlExistsPriorUsefulAbb(
+  tblA: string,
+  userIdExpr: string,
+  currentSaleDateExpr: string,
+  currentIdIscrizioneExpr: string,
+  abbCols: Set<string>,
+  excludePrev: string
+): string {
+  const salePrev = sqlReferralAbbSaleDateExpr("prev", abbCols)
+  const pagPrev = sqlReferralPagatoExprDynamic("prev", abbCols)
+  return `EXISTS (
+    SELECT 1 FROM [${tblA}] prev
+    WHERE prev.[IDUtente] = ${userIdExpr}
+      AND prev.[IDIscrizione] <> ${currentIdIscrizioneExpr}
+      AND ${salePrev} IS NOT NULL
+      AND ${currentSaleDateExpr} IS NOT NULL
+      AND ${salePrev} < ${currentSaleDateExpr}
+      AND (${pagPrev}) > 0
+      AND ${excludePrev}
+  )`
+}
+
 /**
  * Referral: sempre con socio presentatore (IDPresentatore). Il mese è la data in cui
  * la consulente registra la vendita (DataOperazione / DataRegistrazione), anche se
  * l’abbonamento inizia il mese dopo. Serve «Presentato da» e un abbonamento in quel mese
- * (non rinnovo, non danza). Senza presentatore non è un referral.
+ * (non rinnovo, non danza). Chi aveva già un abbonamento utile prima non è un referral.
+ * Senza presentatore non è un referral.
  * `venditoreUtenteIds` vuoto: nessun filtro venditore. Con ID: filtro su colonna venditore.
  */
 export async function queryReferralPresentati(
@@ -1329,6 +1353,8 @@ export async function queryReferralPresentati(
   const pag = (alias: string) => sqlReferralPagatoExprDynamic(alias, abbCols)
   const excludeFullDyn = sqlReferralExcludeFullDynamic("x", abbCols)
   const excludeMinDyn = sqlReferralExcludeMinDynamic("x", abbCols)
+  const excludeFullPrev = sqlReferralExcludeFullDynamic("prev", abbCols)
+  const excludeMinPrev = sqlReferralExcludeMinDynamic("prev", abbCols)
   const abbDescrSel = sqlReferralAbbDescrSelectDynamic("x", abbCols)
   const presDateSql = presDateActual ? bracketSqlAliasColumn("u", presDateActual) : null
   const refDataPresSelect =
@@ -1339,9 +1365,27 @@ export async function queryReferralPresentati(
   const macroSel = macroCol
     ? `CAST(${bracketSqlAliasColumn("x", macroCol)} AS NVARCHAR(200))`
     : `CAST(NULL AS NVARCHAR(200))`
-  const notRinnovi = `UPPER(ISNULL(a.[ReferralMacro], N'')) NOT LIKE N'%RINNOVI%'`
+  const catCol = pickAbbColumnActual(abbCols, "CategoriaAbbonamentoDescrizione")
+  const catSel = catCol
+    ? `CAST(${bracketSqlAliasColumn("x", catCol)} AS NVARCHAR(200))`
+    : `CAST(NULL AS NVARCHAR(200))`
+  const notRinnoviCartella = `(
+    UPPER(ISNULL(a.[ReferralMacro], N'')) NOT LIKE N'%RINNOVI%'
+    AND UPPER(ISNULL(a.[ReferralCategoria], N'')) NOT LIKE N'%RINNOVI%'
+    AND UPPER(ISNULL(a.[AbbDescrCombined], N'')) NOT LIKE N'%RINNOV%'
+  )`
   const hasPresenter = `(u.[${colPres}] IS NOT NULL AND ISNULL(u.[${colPres}], 0) <> 0)`
-  const qualifyReferral = `(${hasPresenter} AND ${notRinnovi})`
+  const qualifyReferral = (excludePrev: string) => {
+    const existsPrior = sqlExistsPriorUsefulAbb(
+      tblA,
+      "u.[IDUtente]",
+      "a.[DataVendita]",
+      "a.[IDIscrizione]",
+      abbCols,
+      excludePrev
+    )
+    return `(${hasPresenter} AND ${notRinnoviCartella} AND NOT ${existsPrior})`
+  }
 
   const mkReq = () => {
     let req = p
@@ -1376,7 +1420,7 @@ export async function queryReferralPresentati(
     AND ${excludeSql}`
   }
 
-  const sqlRichFull = (vendCol: string | null, excludeSql: string) => `
+  const sqlRichFull = (vendCol: string | null, excludeSql: string, excludePrev: string) => `
 SELECT
   u.[IDUtente] AS ClienteIDUtente,
   u.[Cognome] AS ClienteCognome,
@@ -1395,6 +1439,7 @@ SELECT
   a.[PagatoEff] AS ReferralImportoPagato,
   a.[AbbDescrCombined] AS ReferralAbbDescrizione,
   a.[ReferralMacro] AS ReferralMacro,
+  a.[ReferralCategoria] AS ReferralCategoria,
   CASE WHEN ${existsInvito} THEN 1 ELSE 0 END AS ReferralHasInvito,
   t.TotaleMese AS ReferralTotaleMese
 FROM [${tblU}] u
@@ -1412,15 +1457,16 @@ CROSS APPLY (
     x.[DataFine],
     ${pag("x")} AS PagatoEff,
     (${abbDescrSel}) AS AbbDescrCombined,
-    ${macroSel} AS ReferralMacro
+    ${macroSel} AS ReferralMacro,
+    ${catSel} AS ReferralCategoria
   FROM [${tblA}] x
   WHERE ${abbMonthWhere("x", vendCol, excludeSql)}
   ORDER BY ${pag("x")} DESC, ${sqlReferralAbbSaleDateExpr("x", abbCols)} DESC
 ) a
-WHERE ${qualifyReferral}
+WHERE ${qualifyReferral(excludePrev)}
 ORDER BY u.[Cognome], u.[Nome]`
 
-  const sqlMinimal = (vendCol: string | null, excludeSql: string) => `
+  const sqlMinimal = (vendCol: string | null, excludeSql: string, excludePrev: string) => `
 SELECT
   u.[IDUtente] AS ClienteIDUtente,
   u.[Cognome] AS ClienteCognome,
@@ -1439,6 +1485,7 @@ SELECT
   a.[PagatoEff] AS ReferralImportoPagato,
   a.[AbbDescrCombined] AS ReferralAbbDescrizione,
   a.[ReferralMacro] AS ReferralMacro,
+  a.[ReferralCategoria] AS ReferralCategoria,
   CASE WHEN ${existsInvito} THEN 1 ELSE 0 END AS ReferralHasInvito,
   t.TotaleMese AS ReferralTotaleMese
 FROM [${tblU}] u
@@ -1456,24 +1503,25 @@ CROSS APPLY (
     x.[DataFine],
     ${pag("x")} AS PagatoEff,
     (${abbDescrSel}) AS AbbDescrCombined,
-    ${macroSel} AS ReferralMacro
+    ${macroSel} AS ReferralMacro,
+    ${catSel} AS ReferralCategoria
   FROM [${tblA}] x
   WHERE ${abbMonthWhere("x", vendCol, excludeSql)}
   ORDER BY ${pag("x")} DESC, ${sqlReferralAbbSaleDateExpr("x", abbCols)} DESC
 ) a
-WHERE ${qualifyReferral}
+WHERE ${qualifyReferral(excludePrev)}
 ORDER BY u.[Cognome], u.[Nome]`
 
-  const variants: { sql: (v: string | null, ex: string) => string; exclude: string }[] = [
-    { sql: sqlRichFull, exclude: excludeFullDyn },
-    { sql: sqlMinimal, exclude: excludeFullDyn },
-    { sql: sqlMinimal, exclude: excludeMinDyn },
+  const variants: { sql: (v: string | null, ex: string, exPrev: string) => string; exclude: string; excludePrev: string }[] = [
+    { sql: sqlRichFull, exclude: excludeFullDyn, excludePrev: excludeFullPrev },
+    { sql: sqlMinimal, exclude: excludeFullDyn, excludePrev: excludeFullPrev },
+    { sql: sqlMinimal, exclude: excludeMinDyn, excludePrev: excludeMinPrev },
   ]
 
   if (noVendorFilter) {
-    for (const { sql: buildSql, exclude } of variants) {
+    for (const { sql: buildSql, exclude, excludePrev } of variants) {
       try {
-        const r = await mkReq().query(buildSql(null, exclude))
+        const r = await mkReq().query(buildSql(null, exclude, excludePrev))
         return (r.recordset ?? []) as Record<string, unknown>[]
       } catch {
         // prova variante successiva
@@ -1483,9 +1531,9 @@ ORDER BY u.[Cognome], u.[Nome]`
   }
 
   for (const vendCol of colsToTry) {
-    for (const { sql: buildSql, exclude } of variants) {
+    for (const { sql: buildSql, exclude, excludePrev } of variants) {
       try {
-        const r = await mkReq().query(buildSql(vendCol, exclude))
+        const r = await mkReq().query(buildSql(vendCol, exclude, excludePrev))
         return (r.recordset ?? []) as Record<string, unknown>[]
       } catch {
         // prova variante successiva

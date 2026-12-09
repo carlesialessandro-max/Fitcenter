@@ -3280,8 +3280,9 @@ export async function getReferralPresentati(req: Request, res: Response) {
     const rows = await gestionaleSql.queryReferralPresentati(venditoreIdsResolved, fromIso, toIsoExclusive)
     const items = rows
       .filter((row) => {
-        const blob = `${row.ReferralAbbDescrizione ?? ""} ${row.ReferralMacro ?? ""}`.toUpperCase()
+        const blob = `${row.ReferralAbbDescrizione ?? ""} ${row.ReferralMacro ?? ""} ${row.ReferralCategoria ?? ""}`.toUpperCase()
         if (blob.includes("DANZA")) return false
+        if (blob.includes("RINNOV")) return false
         const rawPid =
           row.SocioPresentatoreIDUtente != null && String(row.SocioPresentatoreIDUtente).trim() !== ""
             ? String(row.SocioPresentatoreIDUtente).trim()
