@@ -3283,6 +3283,7 @@ export async function getReferralPresentati(req: Request, res: Response) {
         const blob = `${row.ReferralAbbDescrizione ?? ""} ${row.ReferralMacro ?? ""} ${row.ReferralCategoria ?? ""}`.toUpperCase()
         if (blob.includes("DANZA")) return false
         if (blob.includes("RINNOV")) return false
+        if (blob.includes("INVITO") || blob.includes("SETTIMANA PROVA")) return false
         const rawPid =
           row.SocioPresentatoreIDUtente != null && String(row.SocioPresentatoreIDUtente).trim() !== ""
             ? String(row.SocioPresentatoreIDUtente).trim()

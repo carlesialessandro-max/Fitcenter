@@ -1198,11 +1198,19 @@ function sqlReferralExcludeFullDynamic(alias: string, cols: Set<string>): string
   const cat = pickAbbColumnActual(cols, "IDCategoria")
   if (cat) chunks.push(`ISNULL(${bracketSqlAliasColumn(x, cat)}, 0) <> 19`)
   const dur = pickAbbColumnActual(cols, "AbbonamentoDurataDescrizione")
-  if (dur)
-    chunks.push(`UPPER(ISNULL(${bracketSqlAliasColumn(x, dur)}, N'')) <> N'TESSERAMENTO GARE'`)
+  if (dur) {
+    const d = `UPPER(ISNULL(${bracketSqlAliasColumn(x, dur)}, N''))`
+    chunks.push(`${d} <> N'TESSERAMENTO GARE'`)
+    chunks.push(`${d} NOT LIKE N'%SETTIMANA PROVA%'`)
+    chunks.push(`${d} NOT LIKE N'%INVITO%PROVE%'`)
+  }
   const cabb = pickAbbColumnActual(cols, "CategoriaAbbonamentoDescrizione")
-  if (cabb)
-    chunks.push(`UPPER(ISNULL(${bracketSqlAliasColumn(x, cabb)}, N'')) NOT LIKE N'%TESSERAMENTI%'`)
+  if (cabb) {
+    const c = `UPPER(ISNULL(${bracketSqlAliasColumn(x, cabb)}, N''))`
+    chunks.push(`${c} NOT LIKE N'%TESSERAMENTI%'`)
+    chunks.push(`${c} NOT LIKE N'%INVITO%'`)
+    chunks.push(`${c} NOT LIKE N'%PROVA%'`)
+  }
   const macro = pickAbbColumnActual(cols, "MacroCategoriaAbbonamentoDescrizione")
   if (macro) {
     const m = bracketSqlAliasColumn(x, macro)
@@ -1230,6 +1238,17 @@ function sqlReferralExcludeMinDynamic(alias: string, cols: Set<string>): string 
   const chunks: string[] = ["1 = 1", ...sqlReferralExcludeDanza(x, cols)]
   const cat = pickAbbColumnActual(cols, "IDCategoria")
   if (cat) chunks.push(`ISNULL(${bracketSqlAliasColumn(x, cat)}, 0) <> 19`)
+  const cabb = pickAbbColumnActual(cols, "CategoriaAbbonamentoDescrizione")
+  if (cabb) {
+    const c = `UPPER(ISNULL(${bracketSqlAliasColumn(x, cabb)}, N''))`
+    chunks.push(`${c} NOT LIKE N'%INVITO%'`)
+    chunks.push(`${c} NOT LIKE N'%PROVA%'`)
+  }
+  const dur = pickAbbColumnActual(cols, "AbbonamentoDurataDescrizione")
+  if (dur) {
+    const d = `UPPER(ISNULL(${bracketSqlAliasColumn(x, dur)}, N''))`
+    chunks.push(`${d} NOT LIKE N'%SETTIMANA PROVA%'`)
+  }
   const pred = referralAbbDescPredActual(cols)
   if (pred) {
     const p = `CAST(${bracketSqlAliasColumn(x, pred)} AS NVARCHAR(400))`
@@ -1302,7 +1321,11 @@ function sqlReferralAbbSaleDateExpr(alias: string, cols: Set<string>): string {
   return parts.length === 1 ? parts[0]! : `COALESCE(${parts.join(", ")})`
 }
 
-/** Rinnovo = cartella RINNOVI, oppure già un abbonamento utile prima di questa vendita (invito/prova/tesseramento non contano). */
+/**
+ * Rinnovo = cartella RINNOVI, oppure un abbonamento utile ancora in corso / scaduto da meno di 12 mesi.
+ * Invito-prove, tesseramenti e abbonamenti vecchi di anni non contano: un ex iscritto con «Presentato da»
+ * e vendita in cartella NUOVI è un referral.
+ */
 function sqlExistsPriorUsefulAbb(
   tblA: string,
   userIdExpr: string,
@@ -1313,6 +1336,14 @@ function sqlExistsPriorUsefulAbb(
 ): string {
   const salePrev = sqlReferralAbbSaleDateExpr("prev", abbCols)
   const pagPrev = sqlReferralPagatoExprDynamic("prev", abbCols)
+  const fineCol = pickAbbColumnActual(abbCols, "DataFine")
+  const recent =
+    fineCol != null
+      ? `AND (
+        CAST(${bracketSqlAliasColumn("prev", fineCol)} AS DATE) IS NULL
+        OR CAST(${bracketSqlAliasColumn("prev", fineCol)} AS DATE) >= DATEADD(month, -12, ${currentSaleDateExpr})
+      )`
+      : ""
   return `EXISTS (
     SELECT 1 FROM [${tblA}] prev
     WHERE prev.[IDUtente] = ${userIdExpr}
@@ -1322,15 +1353,16 @@ function sqlExistsPriorUsefulAbb(
       AND ${salePrev} < ${currentSaleDateExpr}
       AND (${pagPrev}) > 0
       AND ${excludePrev}
+      ${recent}
   )`
 }
 
 /**
  * Referral: sempre con socio presentatore (IDPresentatore). Il mese è la data in cui
  * la consulente registra la vendita (DataOperazione / DataRegistrazione), anche se
- * l’abbonamento inizia il mese dopo. Serve «Presentato da» e un abbonamento in quel mese
- * (non rinnovo, non danza). Chi aveva già un abbonamento utile prima non è un referral.
- * Senza presentatore non è un referral.
+ * l’abbonamento inizia il mese dopo. Serve «Presentato da» e un abbonamento utile in quel mese
+ * (non rinnovo, non danza, non invito-prove). Chi aveva un abbonamento utile negli ultimi 12 mesi
+ * non è un referral; un rientro dopo anni sì. Senza presentatore non è un referral.
  * `venditoreUtenteIds` vuoto: nessun filtro venditore. Con ID: filtro su colonna venditore.
  */
 export async function queryReferralPresentati(

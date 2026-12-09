@@ -74,7 +74,8 @@ export function Referral() {
         <p className="mt-1 text-sm text-zinc-500">
           Chi ha «Presentato da» e in questo mese la consulente registra la vendita è un referral, anche se
           l’abbonamento inizia il mese dopo e la presentazione è di mesi prima. Non contano rinnovi (chi aveva
-          già un abbonamento utile) e danza. Senza «Presentato da» non è un referral.
+          già un abbonamento utile negli ultimi 12 mesi), invito-prove e danza. Senza «Presentato da» non è un
+          referral.
           {role === "admin" ? (
             <> Admin: scegli «Tutti i venditori» o una consulente per filtrare le vendite attribuite.</>
           ) : (
