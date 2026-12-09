@@ -60,6 +60,29 @@ function getBudgetListForYear(anno: number): { anno: number; mese: number; budge
   })
 }
 
+/** Etichetta ufficiale Carmen / Serena / Ombretta se il nominativo coincide. */
+function budgetLabelForConsulente(nome: string | undefined): string | undefined {
+  const want = (nome ?? "").trim()
+  if (!want) return undefined
+  const labels = budgetPerConsulente.getConsulentiLabels()
+  const exact = labels.find((l) => l.toLowerCase() === want.toLowerCase())
+  if (exact) return exact
+  return labels.find((l) => consulenteNomeMatch(l, want))
+}
+
+/** Budget dei 12 mesi: totale centro, oppure solo quello della consulente (mai il generale). */
+function getBudgetListForYearScoped(
+  anno: number,
+  consulente?: string
+): { anno: number; mese: number; budget: number; vendite?: number }[] {
+  if (!consulente?.trim()) return getBudgetListForYear(anno)
+  const label = budgetLabelForConsulente(consulente) ?? consulente.trim()
+  return Array.from({ length: 12 }, (_, i) => {
+    const mese = i + 1
+    return { anno, mese, budget: budgetConsulenteSalvato(anno, mese, label) }
+  })
+}
+
 function persistBudgetMeseSnapshot(anno: number, mese: number): void {
   const totale = budgetPerConsulente.getTotaleMese(anno, mese)
   if (totale > 0) budgetStore.set(anno, mese, totale)
@@ -533,7 +556,7 @@ function isPastCalendarMonth(anno: number, mese: number): boolean {
 }
 
 /** Versione cache dashboard/dettaglio. Al cambio, si serve subito la versione precedente e si ricalcola in sottofondo. */
-const DASHBOARD_CACHE_V = "attivi-listino-12"
+const DASHBOARD_CACHE_V = "budget-consulente-13"
 const DASHBOARD_CACHE_V_PREV = [] as const
 
 function dashboardCacheParams(consulente: string | undefined, v: string = DASHBOARD_CACHE_V) {
@@ -960,7 +983,7 @@ async function computeDashboardSqlStats(
   const leadTotali = leads.length
   const leadVinti = leads.filter((l) => l.stato === "chiuso_vinto").length
   const leadPersi = leads.filter((l) => l.stato === "chiuso_perso").length
-  const budgetList = getBudgetListForYear(anno)
+  const budgetList = getBudgetListForYearScoped(anno, consulente)
   const leadRowsForFonte = leads.map((l) => ({ Fonte: l.fonte, fonte: l.fonte }))
   return attachDashboardCross(
     buildDashboardFromData(
@@ -4364,7 +4387,7 @@ async function computeAndCacheDettaglioMese(args: {
 
   if (fromSql) {
     budgetMese = consulente
-      ? budgetConsulenteSalvato(anno, mese, consulente)
+      ? budgetConsulenteSalvato(anno, mese, budgetLabelForConsulente(consulente) ?? consulente)
       : budgetPerConsulente.getTotaleMese(anno, mese) || (budgetStore.get(anno, mese) ?? 0)
   } else {
     const { mockAbbonamenti, mockBudget } = await import("../data/mock-gestionale.js")

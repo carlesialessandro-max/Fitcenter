@@ -209,14 +209,26 @@ export function Abbonamenti() {
           </p>
         </div>
         <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
-          <p className="text-sm text-zinc-400">Budget mese</p>
+          <p className="text-sm text-zinc-400">
+            {role === "admin" && !effectiveConsulenteFilter ? "Budget mese (generale)" : "Budget mese"}
+          </p>
           <p className="mt-1 text-2xl font-semibold text-zinc-100">
             {dashboardLoading && dashboard == null
               ? "…"
               : `€${(dashboard?.budgetMese ?? 0).toLocaleString("it-IT", { minimumFractionDigits: 2 })}`}
           </p>
           <p className="mt-0.5 text-xs text-zinc-500">
-            {dashboardLoading && dashboard == null ? "…" : `${dashboard?.percentualeBudget ?? 0}% raggiunto`}
+            {dashboardLoading && dashboard == null
+              ? "…"
+              : `${dashboard?.percentualeBudget ?? 0}% raggiunto${
+                  role !== "admin" && consulenteNome
+                    ? ` · ${consulenteNome.split(" ")[0]}`
+                    : role === "admin" && effectiveConsulenteFilter
+                      ? ` · ${effectiveConsulenteFilter.split(" ")[0]}`
+                      : role === "admin"
+                        ? " · Carmen + Serena + Ombretta"
+                        : ""
+                }`}
           </p>
         </div>
       </div>

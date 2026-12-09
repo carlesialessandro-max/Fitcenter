@@ -446,7 +446,13 @@ export function Dashboard() {
             {kpiLoading ? "…" : `€${Math.round(data?.budgetMese ?? 0).toLocaleString("it-IT")}`}
           </p>
           <p className="mt-0.5 text-xs text-zinc-500">
-            {kpiLoading ? "…" : `anno: €${Math.round(data?.budgetAnno ?? 0).toLocaleString("it-IT")} (somma Carmen + Serena + Ombretta)`}
+            {kpiLoading
+              ? "…"
+              : role === "admin"
+                ? `anno: €${Math.round(data?.budgetAnno ?? 0).toLocaleString("it-IT")} (somma Carmen + Serena + Ombretta)`
+                : `anno: €${Math.round(data?.budgetAnno ?? 0).toLocaleString("it-IT")}${
+                    consulenteNome ? ` · ${consulenteNome.split(" ")[0]}` : ""
+                  }`}
           </p>
         </div>
         <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
