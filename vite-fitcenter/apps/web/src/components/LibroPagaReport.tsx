@@ -204,7 +204,7 @@ export function LibroPagaReport({
 
   const prevQ = useQuery({
     queryKey: ["libro-paga-report-prev", daNorm, aNorm, mesePrevDa, mesePrevA, scope ?? ""],
-    queryFn: () => loadMese!(mesePrevDa!, mesePrevA !== mesePrevDa ? mesePrevA : undefined),
+    queryFn: () => loadMese!(mesePrevDa!, mesePrevA && mesePrevA !== mesePrevDa ? mesePrevA : undefined),
     enabled: Boolean(confronta && loadMese && mesePrevDa && mesePrevA),
     staleTime: 60_000,
   })
