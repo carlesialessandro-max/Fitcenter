@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from "react"
+import { Fragment, useEffect, useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import {
   Bar,
@@ -56,6 +56,17 @@ function meseLabelIt(ym: string): string {
 function prevYearMese(ym: string): string | null {
   if (!/^\d{4}-\d{2}$/.test(ym)) return null
   return `${Number(ym.slice(0, 4)) - 1}-${ym.slice(5, 7)}`
+}
+
+function periodoLabel(from: string, to: string): string {
+  if (!from) return ""
+  if (!to || from === to) return meseLabelIt(from)
+  const sameYear = from.slice(0, 4) === to.slice(0, 4)
+  if (sameYear) {
+    const da = meseLabelIt(from).replace(/\s+\d{4}$/, "")
+    return `${da} – ${meseLabelIt(to)}`
+  }
+  return `${meseLabelIt(from)} – ${meseLabelIt(to)}`
 }
 
 function foldNome(s: string): string {
@@ -151,7 +162,7 @@ export function LibroPagaReport({
   scope,
 }: {
   data: LibroPagaSnapshot
-  loadMese?: (mese: string) => Promise<LibroPagaSnapshot>
+  loadMese?: (mese: string, meseA?: string) => Promise<LibroPagaSnapshot>
   /** Stesso filtro reparto della pagina, per il confronto anno scorso. */
   scope?: string
 }) {
@@ -159,21 +170,47 @@ export function LibroPagaReport({
   const [confronta, setConfronta] = useState(true)
   const [openMansione, setOpenMansione] = useState<string | null>(null)
   const [qMansione, setQMansione] = useState("")
-  const totImporto = data.mensilita.reduce((s, r) => s + r.importo, 0)
-  const totOre = data.mensilita.reduce((s, r) => s + r.ore, 0)
-  const mesePrev = prevYearMese(data.mese)
-  const anno = data.mese.slice(0, 4)
-  const annoPrev = mesePrev?.slice(0, 4) ?? String(Number(anno) - 1)
+  const [rangeOn, setRangeOn] = useState(false)
+  const [da, setDa] = useState(data.mese)
+  const [a, setA] = useState(data.mese)
+
+  useEffect(() => {
+    if (rangeOn) return
+    setDa(data.mese)
+    setA(data.mese)
+  }, [data.mese, rangeOn])
+
+  const daNorm = da <= a ? da : a
+  const aNorm = da <= a ? a : da
+  const isRange = rangeOn && daNorm !== aNorm
+  const needFetch = Boolean(isRange && loadMese)
+
+  const nowQ = useQuery({
+    queryKey: ["libro-paga-report-range", daNorm, aNorm, scope ?? ""],
+    queryFn: () => loadMese!(daNorm, aNorm),
+    enabled: needFetch,
+    staleTime: 60_000,
+  })
+  const view = !needFetch ? data : nowQ.data ?? { ...data, turni: [], mensilita: [] }
+  const loadingRange = needFetch && !nowQ.data
+  const totImporto = view.mensilita.reduce((s, r) => s + r.importo, 0)
+  const totOre = view.mensilita.reduce((s, r) => s + r.ore, 0)
+  const mesePrevDa = prevYearMese(daNorm)
+  const mesePrevA = prevYearMese(aNorm)
+  const anno = daNorm.slice(0, 4)
+  const annoPrev = mesePrevDa?.slice(0, 4) ?? String(Number(anno) - 1)
+  const labelNow = periodoLabel(daNorm, aNorm)
+  const labelPrev = mesePrevDa && mesePrevA ? periodoLabel(mesePrevDa, mesePrevA) : annoPrev
 
   const prevQ = useQuery({
-    queryKey: ["libro-paga-report-prev", data.mese, mesePrev, scope ?? ""],
-    queryFn: () => loadMese!(mesePrev!),
-    enabled: Boolean(confronta && loadMese && mesePrev),
+    queryKey: ["libro-paga-report-prev", daNorm, aNorm, mesePrevDa, mesePrevA, scope ?? ""],
+    queryFn: () => loadMese!(mesePrevDa!, mesePrevA !== mesePrevDa ? mesePrevA : undefined),
+    enabled: Boolean(confronta && loadMese && mesePrevDa && mesePrevA),
     staleTime: 60_000,
   })
   const prev = prevQ.data
 
-  const perMansione = useMemo(() => aggMansioni(data.turni), [data.turni])
+  const perMansione = useMemo(() => aggMansioni(view.turni), [view.turni])
   const perMansionePrev = useMemo(() => (prev ? aggMansioni(prev.turni) : []), [prev])
   const totPrev = prev?.mensilita.reduce((s, r) => s + r.importo, 0) ?? 0
   const totOrePrev = prev?.mensilita.reduce((s, r) => s + r.ore, 0) ?? 0
@@ -182,7 +219,7 @@ export function LibroPagaReport({
 
   const perGiorno = useMemo(() => {
     const map = new Map<string, { giorno: string; n: number; ore: number; importo: number }>()
-    for (const t of data.turni) {
+    for (const t of view.turni) {
       const cur = map.get(t.giorno) ?? { giorno: t.giorno, n: 0, ore: 0, importo: 0 }
       cur.n += 1
       cur.ore += t.quantita
@@ -190,11 +227,11 @@ export function LibroPagaReport({
       map.set(t.giorno, cur)
     }
     return [...map.values()].sort((a, b) => a.giorno.localeCompare(b.giorno))
-  }, [data.turni])
+  }, [view.turni])
 
   const dipendenti = useMemo(
-    () => [...data.mensilita].sort((a, b) => b.importo - a.importo),
-    [data.mensilita],
+    () => [...view.mensilita].sort((a, b) => b.importo - a.importo),
+    [view.mensilita],
   )
 
   const mesi = data.home.costiMesi.map((c) => ({
@@ -224,11 +261,11 @@ export function LibroPagaReport({
       if (foldNome(r.nome).includes(q)) return true
       const nowId = r.now?.id
       const prevId = r.prev?.id
-      const personeNow = nowId ? personeDiMansione(data.turni, nowId) : []
+      const personeNow = nowId ? personeDiMansione(view.turni, nowId) : []
       const personePrev = prevId && prev ? personeDiMansione(prev.turni, prevId) : []
       return [...personeNow, ...personePrev].some((p) => foldNome(p.nome).includes(q))
     })
-  }, [mansioniUnite, qMansione, data.turni, prev])
+  }, [mansioniUnite, qMansione, view.turni, prev])
 
   const barMansioni = useMemo(() => {
     if (!confronta) return []
@@ -308,7 +345,7 @@ export function LibroPagaReport({
         <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
           <p className="text-xs text-zinc-500">
             Clicca una mansione per i nominativi
-            {showYoY ? ` di ${meseLabelIt(data.mese)} e di ${meseLabelIt(mesePrev!)}.` : "."}{" "}
+            {showYoY ? ` di ${labelNow} e di ${labelPrev}.` : "."}{" "}
             {qMansione.trim() ? `${mansioniFiltrate.length} risultati.` : null}
           </p>
           <CercaFiltroInput
@@ -339,7 +376,7 @@ export function LibroPagaReport({
                 const r = row.now
                 const p = showYoY ? row.prev : undefined
                 const open = openMansione === row.key
-                const persone = open && r ? personeDiMansione(data.turni, r.id) : []
+                const persone = open && r ? personeDiMansione(view.turni, r.id) : []
                 const personePrev = open && p && prev ? personeDiMansione(prev.turni, p.id) : []
                 const importoNow = r?.importo ?? 0
                 const importoPrev = p?.importo ?? 0
@@ -374,13 +411,8 @@ export function LibroPagaReport({
                       <tr className="border-t border-zinc-800/60 bg-zinc-950/40">
                         <td colSpan={showYoY ? 6 : 4} className="px-3 py-3">
                           <div className={showYoY ? "grid gap-4 lg:grid-cols-2" : ""}>
-                            {tabellaPersone(meseLabelIt(data.mese), persone)}
-                            {showYoY
-                              ? tabellaPersone(
-                                  mesePrev ? meseLabelIt(mesePrev) : annoPrev,
-                                  personePrev,
-                                )
-                              : null}
+                            {tabellaPersone(labelNow, persone)}
+                            {showYoY ? tabellaPersone(labelPrev, personePrev) : null}
                           </div>
                         </td>
                       </tr>
@@ -398,7 +430,7 @@ export function LibroPagaReport({
               {!qMansione.trim() && perMansione.length ? (
                 <tr className="border-t border-zinc-700 font-medium text-zinc-100">
                   <td className="px-3 py-2">Totale</td>
-                  <td className="px-3 py-2 text-right">{data.turni.length}</td>
+                  <td className="px-3 py-2 text-right">{view.turni.length}</td>
                   <td className="px-3 py-2 text-right">{round2(totOre)}</td>
                   <td className="px-3 py-2 text-right">{eur(totImporto)}</td>
                   {showYoY ? (
@@ -436,7 +468,7 @@ export function LibroPagaReport({
           ))}
         </div>
         <div className="flex flex-wrap gap-2">
-          {loadMese && mesePrev ? (
+          {loadMese && mesePrevDa ? (
             <button
               type="button"
               className={
@@ -453,7 +485,7 @@ export function LibroPagaReport({
             type="button"
             className={btnGhost}
             onClick={() =>
-              downloadCsv(`mensilita-${data.mese}.csv`, [
+              downloadCsv(`mensilita-${daNorm}${isRange ? `_${aNorm}` : ""}.csv`, [
                 ["Nominativo", "Ore", "Importo", "Turni", "Note"],
                 ...dipendenti.map((r) => [
                   r.personaleNome,
@@ -471,9 +503,9 @@ export function LibroPagaReport({
             type="button"
             className={btnGhost}
             onClick={() =>
-              downloadCsv(`turni-${data.mese}.csv`, [
+              downloadCsv(`turni-${daNorm}${isRange ? `_${aNorm}` : ""}.csv`, [
                 ["Data", "Mansione", "Dipendente", "Valore", "Importo", "Note"],
-                ...data.turni.map((t) => [
+                ...view.turni.map((t) => [
                   fmtDateIt(t.giorno),
                   t.livelloNome,
                   t.personaleNome,
@@ -489,21 +521,78 @@ export function LibroPagaReport({
         </div>
       </div>
 
+      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-zinc-800 bg-zinc-900/30 px-3 py-2">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className={`rounded-md px-3 py-1.5 text-sm ${
+              !rangeOn ? "bg-amber-500/20 text-amber-200" : "border border-zinc-700 text-zinc-400"
+            }`}
+            onClick={() => {
+              setRangeOn(false)
+              setDa(data.mese)
+              setA(data.mese)
+            }}
+          >
+            Mese selezionato
+          </button>
+          <button
+            type="button"
+            className={`rounded-md px-3 py-1.5 text-sm ${
+              rangeOn ? "bg-amber-500/20 text-amber-200" : "border border-zinc-700 text-zinc-400"
+            }`}
+            onClick={() => {
+              setRangeOn(true)
+              setDa(`${data.mese.slice(0, 4)}-01`)
+              setA(data.mese)
+            }}
+          >
+            Intervallo mesi
+          </button>
+        </div>
+        {rangeOn ? (
+          <>
+            <label className="grid gap-0.5 text-xs text-zinc-400">
+              Da
+              <input
+                type="month"
+                value={da}
+                onChange={(e) => setDa(e.target.value)}
+                className="rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-sm text-zinc-100"
+              />
+            </label>
+            <label className="grid gap-0.5 text-xs text-zinc-400">
+              A
+              <input
+                type="month"
+                value={a}
+                onChange={(e) => setA(e.target.value)}
+                className="rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-sm text-zinc-100"
+              />
+            </label>
+          </>
+        ) : null}
+        <p className="pb-1 text-xs text-zinc-500">
+          {loadingRange ? "Carico il periodo…" : labelNow}
+          {confronta ? ` vs ${labelPrev}` : ""}
+        </p>
+      </div>
+
       {vista === "riepilogo" && (
         <div className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <Card title="Persone">
-              <p className="text-2xl font-semibold">{data.mensilita.length}</p>
-              <p className="mt-1 text-xs text-zinc-500">{data.personale.length} in anagrafica visibile</p>
+              <p className="text-2xl font-semibold">{view.mensilita.length}</p>
+              <p className="mt-1 text-xs text-zinc-500">{view.personale.length} in anagrafica visibile</p>
               {confronta && prev ? (
                 <p className="mt-2 text-xs text-zinc-500">
-                  {annoPrev}: {nPersonePrev} ({data.mensilita.length - nPersonePrev >= 0 ? "+" : ""}
-                  {data.mensilita.length - nPersonePrev})
+                  {annoPrev}: {nPersonePrev} ({view.mensilita.length - nPersonePrev >= 0 ? "+" : ""}
+                  {view.mensilita.length - nPersonePrev})
                 </p>
               ) : null}
             </Card>
             <Card title="Turni">
-              <p className="text-2xl font-semibold">{data.turni.length}</p>
+              <p className="text-2xl font-semibold">{view.turni.length}</p>
               <p className="mt-1 text-xs text-zinc-500">{totOre.toFixed(2)} ore/valore</p>
               {confronta && prev ? (
                 <p className="mt-2 text-xs text-zinc-500">
@@ -511,17 +600,17 @@ export function LibroPagaReport({
                 </p>
               ) : null}
             </Card>
-            <Card title="Importo mese">
+            <Card title={isRange ? "Importo periodo" : "Importo mese"}>
               <p className="text-2xl font-semibold">{eur(totImporto)}</p>
               {confronta && prevQ.isFetching && !prev ? (
-                <p className="mt-2 text-xs text-zinc-500">Carico {meseLabelIt(mesePrev!)}…</p>
+                <p className="mt-2 text-xs text-zinc-500">Carico {labelPrev}…</p>
               ) : null}
               {confronta && prevQ.isError ? (
                 <p className="mt-2 text-xs text-rose-300">Anno scorso non disponibile.</p>
               ) : null}
               {confronta && prev ? (
                 <p className={`mt-2 text-sm ${deltaClass(totImporto - totPrev)}`}>
-                  vs {annoPrev}: {fmtDelta(totImporto - totPrev)} ({fmtPct(totImporto, totPrev)})
+                  vs {labelPrev}: {fmtDelta(totImporto - totPrev)} ({fmtPct(totImporto, totPrev)})
                 </p>
               ) : null}
             </Card>
@@ -530,22 +619,22 @@ export function LibroPagaReport({
           {confronta ? (
             <div className="grid gap-4 lg:grid-cols-2">
               <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">
-                <p className="text-xs uppercase tracking-wider text-amber-300">{meseLabelIt(data.mese)}</p>
+                <p className="text-xs uppercase tracking-wider text-amber-300">{labelNow}</p>
                 <p className="mt-1 text-2xl font-semibold text-amber-200">{eur(totImporto)}</p>
                 <p className="text-sm text-zinc-400">
-                  {data.turni.length} turni · {data.mensilita.length} persone
+                  {view.turni.length} turni · {view.mensilita.length} persone
                 </p>
               </div>
               <div className="rounded-xl border border-zinc-700 bg-zinc-900/50 p-4">
                 <p className="text-xs uppercase tracking-wider text-zinc-500">
-                  {mesePrev ? meseLabelIt(mesePrev) : annoPrev}
+                  {labelPrev}
                   {prevQ.isFetching ? "…" : ""}
                 </p>
                 <p className="mt-1 text-2xl font-semibold text-zinc-100">
                   {prevQ.isLoading ? "…" : prev ? eur(totPrev) : "Nessun dato"}
                 </p>
                 <p className="text-sm text-zinc-400">
-                  {prev ? `${nTurniPrev} turni · ${nPersonePrev} persone` : "Stesso mese dell’anno precedente"}
+                  {prev ? `${nTurniPrev} turni · ${nPersonePrev} persone` : "Stesso periodo dell’anno precedente"}
                 </p>
               </div>
             </div>
@@ -599,7 +688,7 @@ export function LibroPagaReport({
                 ))}
                 <tr className="border-t border-zinc-700 font-medium text-zinc-100">
                   <td className="px-3 py-2">Totale</td>
-                  <td className="px-3 py-2 text-right">{data.turni.length}</td>
+                  <td className="px-3 py-2 text-right">{view.turni.length}</td>
                   <td className="px-3 py-2 text-right">{totOre.toFixed(2)}</td>
                   <td className="px-3 py-2 text-right">{eur(totImporto)}</td>
                 </tr>
@@ -681,13 +770,13 @@ export function LibroPagaReport({
               </div>
             </Card>
           )}
-          {data.home.donut.some((d) => d.value) && (
-            <Card title="Costo mese corrente">
+          {view.home.donut.some((d) => d.value) && (
+            <Card title={isRange ? "Costo periodo" : "Costo mese corrente"}>
               <div className="h-56">
                 <ResponsiveContainer>
                   <PieChart>
-                    <Pie data={data.home.donut} dataKey="value" nameKey="label" innerRadius={50} outerRadius={80}>
-                      {data.home.donut.map((d, i) => (
+                    <Pie data={view.home.donut} dataKey="value" nameKey="label" innerRadius={50} outerRadius={80}>
+                      {view.home.donut.map((d, i) => (
                         <Cell key={d.label} fill={COLORS[i % COLORS.length]} />
                       ))}
                     </Pie>
@@ -721,13 +810,13 @@ export function LibroPagaReport({
               </div>
             </Card>
           )}
-          {data.home.miscDonut.length > 0 && (
+          {view.home.miscDonut.length > 0 && (
             <Card title="Miscellanea">
               <div className="h-56">
                 <ResponsiveContainer>
                   <PieChart>
-                    <Pie data={data.home.miscDonut} dataKey="value" nameKey="label" innerRadius={50} outerRadius={80}>
-                      {data.home.miscDonut.map((d, i) => (
+                    <Pie data={view.home.miscDonut} dataKey="value" nameKey="label" innerRadius={50} outerRadius={80}>
+                      {view.home.miscDonut.map((d, i) => (
                         <Cell key={d.label} fill={COLORS[i % COLORS.length]} />
                       ))}
                     </Pie>
@@ -744,8 +833,8 @@ export function LibroPagaReport({
         </div>
       )}
       <p className="text-xs text-zinc-500">
-        I report usano il mese e il reparto selezionati in alto. Responsabile: solo il proprio reparto. Il confronto
-        prende lo stesso mese dell’anno precedente.
+        I report usano il mese (o l’intervallo) e il reparto selezionati. Responsabile: solo il proprio reparto. Il
+        confronto prende lo stesso periodo dell’anno precedente.
       </p>
     </div>
   )

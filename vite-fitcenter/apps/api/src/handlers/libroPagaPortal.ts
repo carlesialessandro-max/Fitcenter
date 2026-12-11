@@ -214,6 +214,8 @@ export async function getLpagaSnapshot(req: Request, res: Response) {
     const sess = viewer(req)
     const meseRaw = String(req.query.mese ?? "").trim()
     const mese = isYmLpaga(meseRaw) ? meseRaw : defaultMeseLpaga()
+    const meseARaw = String(req.query.meseA ?? "").trim()
+    const meseA = isYmLpaga(meseARaw) ? meseARaw : undefined
     const [personaleAll, livelli] = await Promise.all([listPersonale(), listLivelli()])
     const me = scopeMe(sess, personaleAll)
     const repartoId = String(req.query.reparto ?? "").trim()
@@ -229,6 +231,7 @@ export async function getLpagaSnapshot(req: Request, res: Response) {
     const hideGlobal = me.ruolo !== "admin"
     const data = await buildLibroPagaSnapshot({
       mese,
+      meseA,
       visibleIds,
       livelloTree,
       hideGlobalStats: hideGlobal,

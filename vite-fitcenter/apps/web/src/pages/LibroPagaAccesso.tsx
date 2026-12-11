@@ -387,7 +387,7 @@ function LpagaApp({ onLogout }: { onLogout: () => void }) {
           <LibroPagaReport
             data={data}
             scope={me?.ruolo === "admin" ? reparto : me?.id}
-            loadMese={(m) => lpagaApi.get(m, me?.ruolo === "admin" && reparto ? reparto : undefined)}
+            loadMese={(m, mA) => lpagaApi.get(m, me?.ruolo === "admin" && reparto ? reparto : undefined, mA)}
           />
         )}
         {tab === "collaboratori" && canCollab ? <ReportCollaboratori source="lpaga" compact /> : null}

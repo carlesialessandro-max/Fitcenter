@@ -173,6 +173,8 @@ export type LpagaTreeNode = {
 export type LibroPagaSnapshot = {
   storage: "sql" | "json"
   mese: string
+  /** Ultimo mese del periodo (uguale a `mese` se è un solo mese). */
+  meseA?: string
   livelli: LpagaLivello[]
   personale: LpagaPersonale[]
   turni: LpagaTurnoRow[]
@@ -242,9 +244,10 @@ export type LibroPagaRepartiPreview = {
 }
 
 export const libroPagaApi = {
-  get: (mese: string, reparto?: string) => {
+  get: (mese: string, reparto?: string, meseA?: string) => {
     const q = new URLSearchParams({ mese })
     if (reparto) q.set("reparto", reparto)
+    if (meseA && meseA !== mese) q.set("meseA", meseA)
     return api.get<LibroPagaSnapshot>(`/libro-paga?${q.toString()}`)
   },
   previewRepartiDaTurni: (mese: string) => {

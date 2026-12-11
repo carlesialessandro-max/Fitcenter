@@ -414,7 +414,7 @@ export function LibroPaga() {
         <LibroPagaReport
           data={data}
           scope={reparto}
-          loadMese={(m) => libroPagaApi.get(m, reparto || undefined)}
+          loadMese={(m, mA) => libroPagaApi.get(m, reparto || undefined, mA)}
         />
       )}
     </div>

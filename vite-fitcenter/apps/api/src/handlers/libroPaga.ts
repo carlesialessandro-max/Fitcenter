@@ -97,10 +97,12 @@ export async function getLibroPaga(req: Request, res: Response) {
   try {
     const meseRaw = String(req.query.mese ?? "").trim()
     const mese = isYm(meseRaw) ? meseRaw : defaultMese()
+    const meseARaw = String(req.query.meseA ?? "").trim()
+    const meseA = isYm(meseARaw) ? meseARaw : undefined
     const repartoId = String(req.query.reparto ?? "").trim()
     const livelli = await listLivelli()
     const livelloTree = repartoId ? livelloSottoAlbero(livelli, repartoId) : undefined
-    res.json(await buildLibroPagaSnapshot({ mese, livelloTree }))
+    res.json(await buildLibroPagaSnapshot({ mese, meseA, livelloTree }))
   } catch (e) {
     fail(res, e)
   }

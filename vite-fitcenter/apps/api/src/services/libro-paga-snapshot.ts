@@ -57,6 +57,16 @@ export function isYmLpaga(s: string): boolean {
   return /^\d{4}-\d{2}$/.test(s)
 }
 
+export function normalizeYmRange(from: string, to?: string): { from: string; to: string } {
+  const a = isYmLpaga(from) ? from : defaultMeseLpaga()
+  const b = to && isYmLpaga(to) ? to : a
+  return a <= b ? { from: a, to: b } : { from: b, to: a }
+}
+
+export function ymInRange(ym: string, from: string, to: string): boolean {
+  return ym >= from && ym <= to
+}
+
 export function roundLpaga2(n: number): number {
   return Math.round((Number(n) || 0) * 100) / 100
 }
@@ -110,6 +120,8 @@ export function oggiRomaYmd(): string {
 
 export async function buildLibroPagaSnapshot(opts?: {
   mese?: string
+  /** Ultimo mese incluso. Se omesso o uguale a `mese`, resta un solo mese. */
+  meseA?: string
   visibleIds?: Set<string>
   livelloTree?: Set<string>
   hideGlobalStats?: boolean
@@ -118,7 +130,10 @@ export async function buildLibroPagaSnapshot(opts?: {
   /** Responsabile/coordinatore: solo turni sulla mansione nello scope, non tutti i turni delle persone visibili. */
   turniSoloAlbero?: boolean
 }) {
-  const mese = opts?.mese && isYmLpaga(opts.mese) ? opts.mese : defaultMeseLpaga()
+  const mese0 = opts?.mese && isYmLpaga(opts.mese) ? opts.mese : defaultMeseLpaga()
+  const { from: meseFrom, to: meseTo } = normalizeYmRange(mese0, opts?.meseA)
+  const mese = meseFrom
+  const inPeriodo = (giorno: string) => ymInRange(giorno.slice(0, 7), meseFrom, meseTo)
   const storage = await ensureLibroPagaStorage()
   const [livelli, personaleRaw, turniTutti, savedMens, totaliReparto, macroQuote] = await Promise.all([
     listLivelli(),
@@ -141,8 +156,8 @@ export async function buildLibroPagaSnapshot(opts?: {
         : vis
           ? turniTutti.filter((t) => vis.has(t.personaleId))
           : turniTutti
-  const year = mese.slice(0, 4)
-  const monthTurniPreview = scopedTurni.filter((t) => t.giorno.slice(0, 7) === mese)
+  const year = meseFrom.slice(0, 4)
+  const monthTurniPreview = scopedTurni.filter((t) => inPeriodo(t.giorno))
   let personale = personaleAll
   if (vis && !livelloTree) {
     personale = personaleAll.filter((p) => vis.has(p.id))
@@ -164,15 +179,15 @@ export async function buildLibroPagaSnapshot(opts?: {
     if (!t.giorno.startsWith(year)) continue
     totAnnoBy.set(t.personaleId, Math.round(((totAnnoBy.get(t.personaleId) ?? 0) + t.importo) * 100) / 100)
   }
-  const turni = scopedTurni.filter((t) => t.giorno.slice(0, 7) === mese)
+  const turni = scopedTurni.filter((t) => inPeriodo(t.giorno))
   const meseBlocco = statoMeseBlocco(
-    mese,
-    turniTutti.filter((t) => t.giorno.slice(0, 7) === mese).map((t) => t.id)
+    meseTo,
+    turniTutti.filter((t) => t.giorno.slice(0, 7) === meseTo).map((t) => t.id)
   )
   const fullMeseByPerson = new Map<string, number>()
   if (livelloTree) {
     for (const t of turniTutti) {
-      if (t.giorno.slice(0, 7) !== mese) continue
+      if (!inPeriodo(t.giorno)) continue
       fullMeseByPerson.set(t.personaleId, (fullMeseByPerson.get(t.personaleId) ?? 0) + t.importo)
     }
   }
@@ -295,7 +310,21 @@ export async function buildLibroPagaSnapshot(opts?: {
           ristorante: t.ristorante,
           miscellanea: t.miscellanea,
         }))
-  const donutMese = opts?.hideGlobalStats ? undefined : totaliReparto.find((t) => t.mese === mese)
+  const donutMese = opts?.hideGlobalStats
+    ? undefined
+    : totaliReparto
+        .filter((t) => ymInRange(t.mese, meseFrom, meseTo))
+        .reduce(
+          (acc, t) => ({
+            mese: meseTo,
+            totale: acc.totale + t.totale,
+            piscina: acc.piscina + t.piscina,
+            palestra: acc.palestra + t.palestra,
+            ristorante: acc.ristorante + t.ristorante,
+            miscellanea: acc.miscellanea + t.miscellanea,
+          }),
+          { mese: meseTo, totale: 0, piscina: 0, palestra: 0, ristorante: 0, miscellanea: 0 },
+        )
   const tree = buildLivelloTreeNodes(livelli)
 
   const miscDonut = opts?.hideGlobalStats
@@ -319,6 +348,7 @@ export async function buildLibroPagaSnapshot(opts?: {
   return {
     storage,
     mese,
+    meseA: meseTo,
     livelli: livelliOut,
     personale: personaleOut,
     turni: turniOut,

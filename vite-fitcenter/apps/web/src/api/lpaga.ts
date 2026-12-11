@@ -135,9 +135,10 @@ export const lpagaApi = {
     }),
   logout: () => lpagaRequest<{ ok: boolean }>("/lpaga/logout", { method: "POST", body: "{}" }),
   me: () => lpagaRequest<{ user: LpagaMe }>("/lpaga/me"),
-  get: (mese: string, reparto?: string) => {
+  get: (mese: string, reparto?: string, meseA?: string) => {
     const q = new URLSearchParams({ mese })
     if (reparto) q.set("reparto", reparto)
+    if (meseA && meseA !== mese) q.set("meseA", meseA)
     return lpagaRequest<LpagaPortalSnapshot>(`/lpaga?${q.toString()}`, { method: "GET", cache: "no-store" })
   },
   createLivello: (body: {
