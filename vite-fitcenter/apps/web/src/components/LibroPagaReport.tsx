@@ -1,5 +1,8 @@
-import { useMemo, useState } from "react"
+import { Fragment, useMemo, useState } from "react"
+import { useQuery } from "@tanstack/react-query"
 import {
+  Bar,
+  BarChart,
   CartesianGrid,
   Cell,
   Legend,
@@ -12,7 +15,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts"
-import type { LibroPagaSnapshot } from "@/api/libroPaga"
+import type { LibroPagaSnapshot, LpagaTurnoRow } from "@/api/libroPaga"
 
 const COLORS = ["#46A6D9", "#F59E0B", "#34D399", "#A78BFA", "#F87171", "#FBBF24", "#60A5FA", "#C084FC"]
 const btnGhost = "rounded-md border border-zinc-700 px-3 py-1.5 text-sm text-zinc-300 hover:bg-zinc-800"
@@ -26,6 +29,96 @@ function fmtDateIt(iso: string | null | undefined): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return "—"
   const [y, m, d] = s.split("-")
   return `${d}/${m}/${y}`
+}
+
+function meseLabelIt(ym: string): string {
+  if (!/^\d{4}-\d{2}$/.test(ym)) return ym
+  const mesi = [
+    "gennaio",
+    "febbraio",
+    "marzo",
+    "aprile",
+    "maggio",
+    "giugno",
+    "luglio",
+    "agosto",
+    "settembre",
+    "ottobre",
+    "novembre",
+    "dicembre",
+  ]
+  const y = ym.slice(0, 4)
+  const m = Number(ym.slice(5, 7))
+  return `${mesi[m - 1] ?? ym} ${y}`
+}
+
+function prevYearMese(ym: string): string | null {
+  if (!/^\d{4}-\d{2}$/.test(ym)) return null
+  return `${Number(ym.slice(0, 4)) - 1}-${ym.slice(5, 7)}`
+}
+
+function foldNome(s: string): string {
+  return String(s ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+function round2(n: number): number {
+  return Math.round((Number(n) || 0) * 100) / 100
+}
+
+type MansioneAgg = { id: string; nome: string; n: number; ore: number; importo: number }
+type PersonaAgg = { id: string; nome: string; n: number; ore: number; importo: number }
+
+function aggMansioni(turni: LpagaTurnoRow[]): MansioneAgg[] {
+  const map = new Map<string, MansioneAgg>()
+  for (const t of turni) {
+    const cur = map.get(t.livelloId) ?? { id: t.livelloId, nome: t.livelloNome, n: 0, ore: 0, importo: 0 }
+    cur.n += 1
+    cur.ore += t.quantita
+    cur.importo += t.importo
+    map.set(t.livelloId, cur)
+  }
+  return [...map.values()].sort((a, b) => b.importo - a.importo)
+}
+
+function personeDiMansione(turni: LpagaTurnoRow[], livelloId: string): PersonaAgg[] {
+  const map = new Map<string, PersonaAgg>()
+  for (const t of turni) {
+    if (t.livelloId !== livelloId) continue
+    const cur = map.get(t.personaleId) ?? { id: t.personaleId, nome: t.personaleNome, n: 0, ore: 0, importo: 0 }
+    cur.n += 1
+    cur.ore += t.quantita
+    cur.importo += t.importo
+    map.set(t.personaleId, cur)
+  }
+  return [...map.values()].sort((a, b) => b.importo - a.importo || a.nome.localeCompare(b.nome, "it"))
+}
+
+function matchPrevMansione(row: MansioneAgg, prev: MansioneAgg[]): MansioneAgg | undefined {
+  return prev.find((p) => p.id === row.id) ?? prev.find((p) => foldNome(p.nome) === foldNome(row.nome))
+}
+
+function deltaClass(n: number): string {
+  if (n > 0.004) return "text-emerald-300"
+  if (n < -0.004) return "text-rose-300"
+  return "text-zinc-400"
+}
+
+function fmtDelta(n: number): string {
+  const v = round2(n)
+  if (Math.abs(v) < 0.005) return "0 €"
+  return `${v > 0 ? "+" : "−"}${eur(Math.abs(v))}`
+}
+
+function fmtPct(now: number, prev: number): string {
+  if (!prev) return now ? "nuovo" : "—"
+  const p = ((now - prev) / prev) * 100
+  const sign = p > 0.05 ? "+" : p < -0.05 ? "−" : ""
+  return `${sign}${Math.abs(p).toFixed(0)}%`
 }
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
@@ -51,22 +144,39 @@ function downloadCsv(filename: string, rows: string[][]) {
 
 type Vista = "riepilogo" | "dipendenti" | "mansioni" | "giorni" | "grafici"
 
-export function LibroPagaReport({ data }: { data: LibroPagaSnapshot }) {
+export function LibroPagaReport({
+  data,
+  loadMese,
+  scope,
+}: {
+  data: LibroPagaSnapshot
+  loadMese?: (mese: string) => Promise<LibroPagaSnapshot>
+  /** Stesso filtro reparto della pagina, per il confronto anno scorso. */
+  scope?: string
+}) {
   const [vista, setVista] = useState<Vista>("riepilogo")
+  const [confronta, setConfronta] = useState(true)
+  const [openMansione, setOpenMansione] = useState<string | null>(null)
   const totImporto = data.mensilita.reduce((s, r) => s + r.importo, 0)
   const totOre = data.mensilita.reduce((s, r) => s + r.ore, 0)
+  const mesePrev = prevYearMese(data.mese)
+  const anno = data.mese.slice(0, 4)
+  const annoPrev = mesePrev?.slice(0, 4) ?? String(Number(anno) - 1)
 
-  const perMansione = useMemo(() => {
-    const map = new Map<string, { nome: string; n: number; ore: number; importo: number }>()
-    for (const t of data.turni) {
-      const cur = map.get(t.livelloId) ?? { nome: t.livelloNome, n: 0, ore: 0, importo: 0 }
-      cur.n += 1
-      cur.ore += t.quantita
-      cur.importo += t.importo
-      map.set(t.livelloId, cur)
-    }
-    return [...map.values()].sort((a, b) => b.importo - a.importo)
-  }, [data.turni])
+  const prevQ = useQuery({
+    queryKey: ["libro-paga-report-prev", data.mese, mesePrev, scope ?? ""],
+    queryFn: () => loadMese!(mesePrev!),
+    enabled: Boolean(confronta && loadMese && mesePrev),
+    staleTime: 60_000,
+  })
+  const prev = prevQ.data
+
+  const perMansione = useMemo(() => aggMansioni(data.turni), [data.turni])
+  const perMansionePrev = useMemo(() => (prev ? aggMansioni(prev.turni) : []), [prev])
+  const totPrev = prev?.mensilita.reduce((s, r) => s + r.importo, 0) ?? 0
+  const totOrePrev = prev?.mensilita.reduce((s, r) => s + r.ore, 0) ?? 0
+  const nPersonePrev = prev?.mensilita.length ?? 0
+  const nTurniPrev = prev?.turni.length ?? 0
 
   const perGiorno = useMemo(() => {
     const map = new Map<string, { giorno: string; n: number; ore: number; importo: number }>()
@@ -82,13 +192,30 @@ export function LibroPagaReport({ data }: { data: LibroPagaSnapshot }) {
 
   const dipendenti = useMemo(
     () => [...data.mensilita].sort((a, b) => b.importo - a.importo),
-    [data.mensilita]
+    [data.mensilita],
   )
 
   const mesi = data.home.costiMesi.map((c) => ({
     ...c,
     label: c.mese.slice(5) + "/" + c.mese.slice(2, 4),
   }))
+
+  const barMansioni = useMemo(() => {
+    if (!confronta) return []
+    const seen = new Set<string>()
+    const rows: { nome: string; [k: string]: string | number }[] = []
+    for (const r of perMansione.slice(0, 8)) {
+      const p = matchPrevMansione(r, perMansionePrev)
+      seen.add(foldNome(r.nome))
+      rows.push({ nome: r.nome, [anno]: round2(r.importo), [annoPrev]: round2(p?.importo ?? 0) })
+    }
+    for (const p of perMansionePrev) {
+      if (seen.has(foldNome(p.nome))) continue
+      if (rows.length >= 10) break
+      rows.push({ nome: p.nome, [anno]: 0, [annoPrev]: round2(p.importo) })
+    }
+    return rows
+  }, [confronta, perMansione, perMansionePrev, anno, annoPrev])
 
   const viste: { id: Vista; label: string }[] = [
     { id: "riepilogo", label: "Riepilogo" },
@@ -97,6 +224,141 @@ export function LibroPagaReport({ data }: { data: LibroPagaSnapshot }) {
     { id: "giorni", label: "Per data" },
     { id: "grafici", label: "Grafici" },
   ]
+
+  function toggleMansione(id: string) {
+    setOpenMansione((cur) => (cur === id ? null : id))
+  }
+
+  function tabellaMansioni(opts: { titolo: string }) {
+    const showYoY = confronta && Boolean(prev)
+    return (
+      <Card title={opts.titolo}>
+        <p className="mb-3 text-xs text-zinc-500">
+          Clicca una mansione per i nominativi. {showYoY ? `Confronto con ${meseLabelIt(mesePrev!)}.` : "Attiva «Anno scorso» per la differenza."}
+        </p>
+        <div className="overflow-x-auto">
+          <table className="min-w-full text-left text-sm">
+            <thead className="text-xs uppercase text-zinc-500">
+              <tr>
+                <th className="px-3 py-2">Mansione</th>
+                <th className="px-3 py-2 text-right">Turni</th>
+                <th className="px-3 py-2 text-right">Valore</th>
+                <th className="px-3 py-2 text-right">Importo</th>
+                {showYoY ? (
+                  <>
+                    <th className="px-3 py-2 text-right">{annoPrev}</th>
+                    <th className="px-3 py-2 text-right">Diff.</th>
+                  </>
+                ) : null}
+              </tr>
+            </thead>
+            <tbody>
+              {perMansione.map((r) => {
+                const open = openMansione === r.id
+                const p = showYoY ? matchPrevMansione(r, perMansionePrev) : undefined
+                const persone = open ? personeDiMansione(data.turni, r.id) : []
+                const personePrev = open && p ? personeDiMansione(prev!.turni, p.id) : []
+                const delta = showYoY ? r.importo - (p?.importo ?? 0) : 0
+                return (
+                  <Fragment key={r.id}>
+                    <tr
+                      className="cursor-pointer border-t border-zinc-800 text-zinc-200 hover:bg-zinc-800/40"
+                      onClick={() => toggleMansione(r.id)}
+                    >
+                      <td className="px-3 py-2">
+                        <span className="mr-2 text-zinc-500">{open ? "▾" : "▸"}</span>
+                        {r.nome}
+                      </td>
+                      <td className="px-3 py-2 text-right">{r.n}</td>
+                      <td className="px-3 py-2 text-right">{round2(r.ore)}</td>
+                      <td className="px-3 py-2 text-right">{eur(r.importo)}</td>
+                      {showYoY ? (
+                        <>
+                          <td className="px-3 py-2 text-right text-zinc-400">{p ? eur(p.importo) : "—"}</td>
+                          <td className={`px-3 py-2 text-right ${deltaClass(delta)}`}>
+                            {fmtDelta(delta)}
+                            <span className="ml-1 text-[11px] text-zinc-500">{fmtPct(r.importo, p?.importo ?? 0)}</span>
+                          </td>
+                        </>
+                      ) : null}
+                    </tr>
+                    {open ? (
+                      <tr className="border-t border-zinc-800/60 bg-zinc-950/40">
+                        <td colSpan={showYoY ? 6 : 4} className="px-3 py-3">
+                          <p className="mb-2 text-[11px] uppercase tracking-wide text-zinc-500">Nominativi su {r.nome}</p>
+                          <table className="min-w-full text-left text-sm">
+                            <thead className="text-[11px] uppercase text-zinc-600">
+                              <tr>
+                                <th className="px-2 py-1">Nominativo</th>
+                                <th className="px-2 py-1 text-right">Turni</th>
+                                <th className="px-2 py-1 text-right">Valore</th>
+                                <th className="px-2 py-1 text-right">Importo</th>
+                                {showYoY ? <th className="px-2 py-1 text-right">{annoPrev}</th> : null}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {persone.map((pe) => {
+                                const pp = personePrev.find(
+                                  (x) => x.id === pe.id || foldNome(x.nome) === foldNome(pe.nome),
+                                )
+                                return (
+                                  <tr key={pe.id} className="border-t border-zinc-800/80 text-zinc-300">
+                                    <td className="px-2 py-1">{pe.nome}</td>
+                                    <td className="px-2 py-1 text-right">{pe.n}</td>
+                                    <td className="px-2 py-1 text-right">{round2(pe.ore)}</td>
+                                    <td className="px-2 py-1 text-right">{eur(pe.importo)}</td>
+                                    {showYoY ? (
+                                      <td className="px-2 py-1 text-right text-zinc-500">
+                                        {pp ? eur(pp.importo) : "—"}
+                                      </td>
+                                    ) : null}
+                                  </tr>
+                                )
+                              })}
+                              {!persone.length ? (
+                                <tr>
+                                  <td className="px-2 py-2 text-zinc-500" colSpan={showYoY ? 5 : 4}>
+                                    Nessun nominativo.
+                                  </td>
+                                </tr>
+                              ) : null}
+                            </tbody>
+                          </table>
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                )
+              })}
+              {!perMansione.length && (
+                <tr>
+                  <td className="px-3 py-6 text-zinc-500" colSpan={showYoY ? 6 : 4}>
+                    Nessun turno in questo mese.
+                  </td>
+                </tr>
+              )}
+              {perMansione.length ? (
+                <tr className="border-t border-zinc-700 font-medium text-zinc-100">
+                  <td className="px-3 py-2">Totale</td>
+                  <td className="px-3 py-2 text-right">{data.turni.length}</td>
+                  <td className="px-3 py-2 text-right">{round2(totOre)}</td>
+                  <td className="px-3 py-2 text-right">{eur(totImporto)}</td>
+                  {showYoY ? (
+                    <>
+                      <td className="px-3 py-2 text-right text-zinc-400">{eur(totPrev)}</td>
+                      <td className={`px-3 py-2 text-right ${deltaClass(totImporto - totPrev)}`}>
+                        {fmtDelta(totImporto - totPrev)}
+                      </td>
+                    </>
+                  ) : null}
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    )
+  }
 
   return (
     <div className="mt-4 space-y-4">
@@ -116,6 +378,19 @@ export function LibroPagaReport({ data }: { data: LibroPagaSnapshot }) {
           ))}
         </div>
         <div className="flex flex-wrap gap-2">
+          {loadMese && mesePrev ? (
+            <button
+              type="button"
+              className={
+                confronta
+                  ? "rounded-md border border-amber-500/60 bg-amber-500/15 px-3 py-1.5 text-sm text-amber-200"
+                  : btnGhost
+              }
+              onClick={() => setConfronta((v) => !v)}
+            >
+              {confronta ? `Anno scorso (${annoPrev})` : "Confronta anno scorso"}
+            </button>
+          ) : null}
           <button
             type="button"
             className={btnGhost}
@@ -157,18 +432,89 @@ export function LibroPagaReport({ data }: { data: LibroPagaSnapshot }) {
       </div>
 
       {vista === "riepilogo" && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Card title="Persone">
-            <p className="text-2xl font-semibold">{data.mensilita.length}</p>
-            <p className="mt-1 text-xs text-zinc-500">{data.personale.length} in anagrafica visibile</p>
-          </Card>
-          <Card title="Turni">
-            <p className="text-2xl font-semibold">{data.turni.length}</p>
-            <p className="mt-1 text-xs text-zinc-500">{totOre.toFixed(2)} ore/valore</p>
-          </Card>
-          <Card title="Importo mese">
-            <p className="text-2xl font-semibold">{eur(totImporto)}</p>
-          </Card>
+        <div className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <Card title="Persone">
+              <p className="text-2xl font-semibold">{data.mensilita.length}</p>
+              <p className="mt-1 text-xs text-zinc-500">{data.personale.length} in anagrafica visibile</p>
+              {confronta && prev ? (
+                <p className="mt-2 text-xs text-zinc-500">
+                  {annoPrev}: {nPersonePrev} ({data.mensilita.length - nPersonePrev >= 0 ? "+" : ""}
+                  {data.mensilita.length - nPersonePrev})
+                </p>
+              ) : null}
+            </Card>
+            <Card title="Turni">
+              <p className="text-2xl font-semibold">{data.turni.length}</p>
+              <p className="mt-1 text-xs text-zinc-500">{totOre.toFixed(2)} ore/valore</p>
+              {confronta && prev ? (
+                <p className="mt-2 text-xs text-zinc-500">
+                  {annoPrev}: {nTurniPrev} turni · {round2(totOrePrev)} valore
+                </p>
+              ) : null}
+            </Card>
+            <Card title="Importo mese">
+              <p className="text-2xl font-semibold">{eur(totImporto)}</p>
+              {confronta && prevQ.isFetching && !prev ? (
+                <p className="mt-2 text-xs text-zinc-500">Carico {meseLabelIt(mesePrev!)}…</p>
+              ) : null}
+              {confronta && prevQ.isError ? (
+                <p className="mt-2 text-xs text-rose-300">Anno scorso non disponibile.</p>
+              ) : null}
+              {confronta && prev ? (
+                <p className={`mt-2 text-sm ${deltaClass(totImporto - totPrev)}`}>
+                  vs {annoPrev}: {fmtDelta(totImporto - totPrev)} ({fmtPct(totImporto, totPrev)})
+                </p>
+              ) : null}
+            </Card>
+          </div>
+
+          {confronta ? (
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">
+                <p className="text-xs uppercase tracking-wider text-amber-300">{meseLabelIt(data.mese)}</p>
+                <p className="mt-1 text-2xl font-semibold text-amber-200">{eur(totImporto)}</p>
+                <p className="text-sm text-zinc-400">
+                  {data.turni.length} turni · {data.mensilita.length} persone
+                </p>
+              </div>
+              <div className="rounded-xl border border-zinc-700 bg-zinc-900/50 p-4">
+                <p className="text-xs uppercase tracking-wider text-zinc-500">
+                  {mesePrev ? meseLabelIt(mesePrev) : annoPrev}
+                  {prevQ.isFetching ? "…" : ""}
+                </p>
+                <p className="mt-1 text-2xl font-semibold text-zinc-100">
+                  {prevQ.isLoading ? "…" : prev ? eur(totPrev) : "Nessun dato"}
+                </p>
+                <p className="text-sm text-zinc-400">
+                  {prev ? `${nTurniPrev} turni · ${nPersonePrev} persone` : "Stesso mese dell’anno precedente"}
+                </p>
+              </div>
+            </div>
+          ) : null}
+
+          {confronta && barMansioni.length > 0 ? (
+            <Card title={`Mansioni ${anno} vs ${annoPrev}`}>
+              <div className="h-56">
+                <ResponsiveContainer>
+                  <BarChart data={barMansioni} margin={{ left: 8, right: 8 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#27272a" />
+                    <XAxis dataKey="nome" stroke="#71717a" fontSize={10} interval={0} angle={-18} textAnchor="end" height={56} />
+                    <YAxis stroke="#71717a" fontSize={11} />
+                    <Tooltip
+                      contentStyle={{ background: "#18181b", border: "1px solid #27272a" }}
+                      formatter={(v: number) => eur(v)}
+                    />
+                    <Legend />
+                    <Bar dataKey={anno} fill="#f59e0b" />
+                    <Bar dataKey={annoPrev} fill="#64748b" />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </Card>
+          ) : null}
+
+          {tabellaMansioni({ titolo: "Dettaglio per mansione" })}
         </div>
       )}
 
@@ -205,39 +551,7 @@ export function LibroPagaReport({ data }: { data: LibroPagaSnapshot }) {
         </Card>
       )}
 
-      {vista === "mansioni" && (
-        <Card title="Costo per mansione">
-          <div className="overflow-x-auto">
-            <table className="min-w-full text-left text-sm">
-              <thead className="text-xs uppercase text-zinc-500">
-                <tr>
-                  <th className="px-3 py-2">Mansione</th>
-                  <th className="px-3 py-2 text-right">Turni</th>
-                  <th className="px-3 py-2 text-right">Valore</th>
-                  <th className="px-3 py-2 text-right">Importo</th>
-                </tr>
-              </thead>
-              <tbody>
-                {perMansione.map((r) => (
-                  <tr key={r.nome} className="border-t border-zinc-800 text-zinc-200">
-                    <td className="px-3 py-2">{r.nome}</td>
-                    <td className="px-3 py-2 text-right">{r.n}</td>
-                    <td className="px-3 py-2 text-right">{Math.round(r.ore * 100) / 100}</td>
-                    <td className="px-3 py-2 text-right">{eur(r.importo)}</td>
-                  </tr>
-                ))}
-                {!perMansione.length && (
-                  <tr>
-                    <td className="px-3 py-6 text-zinc-500" colSpan={4}>
-                      Nessun turno in questo mese.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      )}
+      {vista === "mansioni" && tabellaMansioni({ titolo: "Costo per mansione" })}
 
       {vista === "giorni" && (
         <Card title="Costo per data">
@@ -372,7 +686,8 @@ export function LibroPagaReport({ data }: { data: LibroPagaSnapshot }) {
         </div>
       )}
       <p className="text-xs text-zinc-500">
-        I report usano il mese e il reparto selezionati in alto. Responsabile: solo il proprio reparto.
+        I report usano il mese e il reparto selezionati in alto. Responsabile: solo il proprio reparto. Il confronto
+        prende lo stesso mese dell’anno precedente.
       </p>
     </div>
   )

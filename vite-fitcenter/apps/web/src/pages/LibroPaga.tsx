@@ -410,7 +410,13 @@ export function LibroPaga() {
       {data && tab === "mensilita" && (
         <MensilitaTab data={data} mese={mese} reparto={reparto} onError={setError} onDone={() => { setError(""); invalidate() }} />
       )}
-      {data && tab === "report" && <LibroPagaReport data={data} />}
+      {data && tab === "report" && (
+        <LibroPagaReport
+          data={data}
+          scope={reparto}
+          loadMese={(m) => libroPagaApi.get(m, reparto || undefined)}
+        />
+      )}
     </div>
   )
 }
