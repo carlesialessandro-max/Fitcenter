@@ -16,6 +16,7 @@ import {
   YAxis,
 } from "recharts"
 import type { LibroPagaSnapshot, LpagaTurnoRow } from "@/api/libroPaga"
+import { CercaFiltroInput } from "@/components/CercaFiltroInput"
 
 const COLORS = ["#46A6D9", "#F59E0B", "#34D399", "#A78BFA", "#F87171", "#FBBF24", "#60A5FA", "#C084FC"]
 const btnGhost = "rounded-md border border-zinc-700 px-3 py-1.5 text-sm text-zinc-300 hover:bg-zinc-800"
@@ -157,6 +158,7 @@ export function LibroPagaReport({
   const [vista, setVista] = useState<Vista>("riepilogo")
   const [confronta, setConfronta] = useState(true)
   const [openMansione, setOpenMansione] = useState<string | null>(null)
+  const [qMansione, setQMansione] = useState("")
   const totImporto = data.mensilita.reduce((s, r) => s + r.importo, 0)
   const totOre = data.mensilita.reduce((s, r) => s + r.ore, 0)
   const mesePrev = prevYearMese(data.mese)
@@ -200,6 +202,34 @@ export function LibroPagaReport({
     label: c.mese.slice(5) + "/" + c.mese.slice(2, 4),
   }))
 
+  const mansioniUnite = useMemo(() => {
+    const rows: { now?: MansioneAgg; prev?: MansioneAgg; key: string; nome: string }[] = []
+    const usedPrev = new Set<string>()
+    for (const r of perMansione) {
+      const p = matchPrevMansione(r, perMansionePrev)
+      if (p) usedPrev.add(p.id)
+      rows.push({ now: r, prev: p, key: r.id, nome: r.nome })
+    }
+    for (const p of perMansionePrev) {
+      if (usedPrev.has(p.id)) continue
+      rows.push({ now: undefined, prev: p, key: `prev-${p.id}`, nome: p.nome })
+    }
+    return rows.sort((a, b) => (b.now?.importo ?? 0) - (a.now?.importo ?? 0) || (b.prev?.importo ?? 0) - (a.prev?.importo ?? 0))
+  }, [perMansione, perMansionePrev])
+
+  const mansioniFiltrate = useMemo(() => {
+    const q = foldNome(qMansione)
+    if (!q) return mansioniUnite
+    return mansioniUnite.filter((r) => {
+      if (foldNome(r.nome).includes(q)) return true
+      const nowId = r.now?.id
+      const prevId = r.prev?.id
+      const personeNow = nowId ? personeDiMansione(data.turni, nowId) : []
+      const personePrev = prevId && prev ? personeDiMansione(prev.turni, prevId) : []
+      return [...personeNow, ...personePrev].some((p) => foldNome(p.nome).includes(q))
+    })
+  }, [mansioniUnite, qMansione, data.turni, prev])
+
   const barMansioni = useMemo(() => {
     if (!confronta) return []
     const seen = new Set<string>()
@@ -229,13 +259,65 @@ export function LibroPagaReport({
     setOpenMansione((cur) => (cur === id ? null : id))
   }
 
+  function tabellaPersone(titolo: string, rows: PersonaAgg[]) {
+    return (
+      <div className="min-w-0">
+        <p className="mb-2 text-[11px] uppercase tracking-wide text-zinc-500">{titolo}</p>
+        <table className="min-w-full text-left text-sm">
+          <thead className="text-[11px] uppercase text-zinc-600">
+            <tr>
+              <th className="px-2 py-1">Nominativo</th>
+              <th className="px-2 py-1 text-right">Turni</th>
+              <th className="px-2 py-1 text-right">Valore</th>
+              <th className="px-2 py-1 text-right">Importo</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((pe) => (
+              <tr key={pe.id} className="border-t border-zinc-800/80 text-zinc-300">
+                <td className="px-2 py-1">{pe.nome}</td>
+                <td className="px-2 py-1 text-right">{pe.n}</td>
+                <td className="px-2 py-1 text-right">{round2(pe.ore)}</td>
+                <td className="px-2 py-1 text-right">{eur(pe.importo)}</td>
+              </tr>
+            ))}
+            {!rows.length ? (
+              <tr>
+                <td className="px-2 py-2 text-zinc-500" colSpan={4}>
+                  Nessun nominativo.
+                </td>
+              </tr>
+            ) : (
+              <tr className="border-t border-zinc-700 text-zinc-200">
+                <td className="px-2 py-1">Totale</td>
+                <td className="px-2 py-1 text-right">{rows.reduce((s, r) => s + r.n, 0)}</td>
+                <td className="px-2 py-1 text-right">{round2(rows.reduce((s, r) => s + r.ore, 0))}</td>
+                <td className="px-2 py-1 text-right">{eur(rows.reduce((s, r) => s + r.importo, 0))}</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    )
+  }
+
   function tabellaMansioni(opts: { titolo: string }) {
     const showYoY = confronta && Boolean(prev)
     return (
       <Card title={opts.titolo}>
-        <p className="mb-3 text-xs text-zinc-500">
-          Clicca una mansione per i nominativi. {showYoY ? `Confronto con ${meseLabelIt(mesePrev!)}.` : "Attiva «Anno scorso» per la differenza."}
-        </p>
+        <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+          <p className="text-xs text-zinc-500">
+            Clicca una mansione per i nominativi
+            {showYoY ? ` di ${meseLabelIt(data.mese)} e di ${meseLabelIt(mesePrev!)}.` : "."}{" "}
+            {qMansione.trim() ? `${mansioniFiltrate.length} risultati.` : null}
+          </p>
+          <CercaFiltroInput
+            value={qMansione}
+            onChange={setQMansione}
+            placeholder="Cerca mansione o nominativo…"
+            className="w-full max-w-xs rounded-md border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-600"
+          />
+        </div>
         <div className="overflow-x-auto">
           <table className="min-w-full text-left text-sm">
             <thead className="text-xs uppercase text-zinc-500">
@@ -253,31 +335,37 @@ export function LibroPagaReport({
               </tr>
             </thead>
             <tbody>
-              {perMansione.map((r) => {
-                const open = openMansione === r.id
-                const p = showYoY ? matchPrevMansione(r, perMansionePrev) : undefined
-                const persone = open ? personeDiMansione(data.turni, r.id) : []
-                const personePrev = open && p ? personeDiMansione(prev!.turni, p.id) : []
-                const delta = showYoY ? r.importo - (p?.importo ?? 0) : 0
+              {mansioniFiltrate.map((row) => {
+                const r = row.now
+                const p = showYoY ? row.prev : undefined
+                const open = openMansione === row.key
+                const persone = open && r ? personeDiMansione(data.turni, r.id) : []
+                const personePrev = open && p && prev ? personeDiMansione(prev.turni, p.id) : []
+                const importoNow = r?.importo ?? 0
+                const importoPrev = p?.importo ?? 0
+                const delta = showYoY ? importoNow - importoPrev : 0
                 return (
-                  <Fragment key={r.id}>
+                  <Fragment key={row.key}>
                     <tr
                       className="cursor-pointer border-t border-zinc-800 text-zinc-200 hover:bg-zinc-800/40"
-                      onClick={() => toggleMansione(r.id)}
+                      onClick={() => toggleMansione(row.key)}
                     >
                       <td className="px-3 py-2">
                         <span className="mr-2 text-zinc-500">{open ? "▾" : "▸"}</span>
-                        {r.nome}
+                        {row.nome}
+                        {!r && showYoY ? (
+                          <span className="ml-2 text-[11px] text-zinc-500">solo {annoPrev}</span>
+                        ) : null}
                       </td>
-                      <td className="px-3 py-2 text-right">{r.n}</td>
-                      <td className="px-3 py-2 text-right">{round2(r.ore)}</td>
-                      <td className="px-3 py-2 text-right">{eur(r.importo)}</td>
+                      <td className="px-3 py-2 text-right">{r?.n ?? 0}</td>
+                      <td className="px-3 py-2 text-right">{r ? round2(r.ore) : 0}</td>
+                      <td className="px-3 py-2 text-right">{r ? eur(r.importo) : "—"}</td>
                       {showYoY ? (
                         <>
                           <td className="px-3 py-2 text-right text-zinc-400">{p ? eur(p.importo) : "—"}</td>
                           <td className={`px-3 py-2 text-right ${deltaClass(delta)}`}>
                             {fmtDelta(delta)}
-                            <span className="ml-1 text-[11px] text-zinc-500">{fmtPct(r.importo, p?.importo ?? 0)}</span>
+                            <span className="ml-1 text-[11px] text-zinc-500">{fmtPct(importoNow, importoPrev)}</span>
                           </td>
                         </>
                       ) : null}
@@ -285,59 +373,29 @@ export function LibroPagaReport({
                     {open ? (
                       <tr className="border-t border-zinc-800/60 bg-zinc-950/40">
                         <td colSpan={showYoY ? 6 : 4} className="px-3 py-3">
-                          <p className="mb-2 text-[11px] uppercase tracking-wide text-zinc-500">Nominativi su {r.nome}</p>
-                          <table className="min-w-full text-left text-sm">
-                            <thead className="text-[11px] uppercase text-zinc-600">
-                              <tr>
-                                <th className="px-2 py-1">Nominativo</th>
-                                <th className="px-2 py-1 text-right">Turni</th>
-                                <th className="px-2 py-1 text-right">Valore</th>
-                                <th className="px-2 py-1 text-right">Importo</th>
-                                {showYoY ? <th className="px-2 py-1 text-right">{annoPrev}</th> : null}
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {persone.map((pe) => {
-                                const pp = personePrev.find(
-                                  (x) => x.id === pe.id || foldNome(x.nome) === foldNome(pe.nome),
+                          <div className={showYoY ? "grid gap-4 lg:grid-cols-2" : ""}>
+                            {tabellaPersone(meseLabelIt(data.mese), persone)}
+                            {showYoY
+                              ? tabellaPersone(
+                                  mesePrev ? meseLabelIt(mesePrev) : annoPrev,
+                                  personePrev,
                                 )
-                                return (
-                                  <tr key={pe.id} className="border-t border-zinc-800/80 text-zinc-300">
-                                    <td className="px-2 py-1">{pe.nome}</td>
-                                    <td className="px-2 py-1 text-right">{pe.n}</td>
-                                    <td className="px-2 py-1 text-right">{round2(pe.ore)}</td>
-                                    <td className="px-2 py-1 text-right">{eur(pe.importo)}</td>
-                                    {showYoY ? (
-                                      <td className="px-2 py-1 text-right text-zinc-500">
-                                        {pp ? eur(pp.importo) : "—"}
-                                      </td>
-                                    ) : null}
-                                  </tr>
-                                )
-                              })}
-                              {!persone.length ? (
-                                <tr>
-                                  <td className="px-2 py-2 text-zinc-500" colSpan={showYoY ? 5 : 4}>
-                                    Nessun nominativo.
-                                  </td>
-                                </tr>
-                              ) : null}
-                            </tbody>
-                          </table>
+                              : null}
+                          </div>
                         </td>
                       </tr>
                     ) : null}
                   </Fragment>
                 )
               })}
-              {!perMansione.length && (
+              {!mansioniFiltrate.length && (
                 <tr>
                   <td className="px-3 py-6 text-zinc-500" colSpan={showYoY ? 6 : 4}>
-                    Nessun turno in questo mese.
+                    {qMansione.trim() ? "Nessuna mansione corrisponde alla ricerca." : "Nessun turno in questo mese."}
                   </td>
                 </tr>
               )}
-              {perMansione.length ? (
+              {!qMansione.trim() && perMansione.length ? (
                 <tr className="border-t border-zinc-700 font-medium text-zinc-100">
                   <td className="px-3 py-2">Totale</td>
                   <td className="px-3 py-2 text-right">{data.turni.length}</td>
