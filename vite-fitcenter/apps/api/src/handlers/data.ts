@@ -3604,19 +3604,58 @@ export async function setBudget(req: Request, res: Response) {
   }
 }
 
-function evalIncentivo(valore: number, target: budgetIncentivi.IncentivoTarget) {
-  const soglia = target.soglia
-  const raggiunto = soglia > 0 && valore + 1e-6 >= soglia
+function mondayOfIso(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
+  if (!m) return iso
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0))
+  const diff = (d.getUTCDay() + 6) % 7
+  return addCalendarDaysIso(iso, -diff)
+}
+
+function isWeekdayIso(iso: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
+  if (!m) return false
+  const dow = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0)).getUTCDay()
+  return dow >= 1 && dow <= 5
+}
+
+/** Extra vs orario settimanale (Carmen 40h, Serena/Ombretta 30h): ogni settimana a sé, senza compensare. */
+function oreExtraVsSettimanali(
+  rows: { giorno: string; oraInizio: string; oraFine: string }[],
+  weeklyHours: number,
+  fromIso: string,
+  toIso: string
+): { oreLavorate: number; oreContratto: number; oreExtra: number } {
+  const perDay = new Map<string, number>()
+  for (const r of rows) {
+    if (r.giorno < fromIso || r.giorno > toIso) continue
+    perDay.set(r.giorno, (perDay.get(r.giorno) ?? 0) + oreDiff(r.oraInizio, r.oraFine))
+  }
+  let oreLavorate = 0
+  for (const v of perDay.values()) oreLavorate += v
+  const weeks = new Map<string, { worked: number; weekdays: number }>()
+  for (let d = fromIso; d <= toIso; d = addCalendarDaysIso(d, 1)) {
+    const mon = mondayOfIso(d)
+    const cur = weeks.get(mon) ?? { worked: 0, weekdays: 0 }
+    if (isWeekdayIso(d)) cur.weekdays += 1
+    cur.worked += perDay.get(d) ?? 0
+    weeks.set(mon, cur)
+  }
+  let oreContratto = 0
+  let oreExtra = 0
+  for (const w of weeks.values()) {
+    const attese = weeklyHours * (w.weekdays / 5)
+    oreContratto += attese
+    oreExtra += Math.max(0, w.worked - attese)
+  }
   return {
-    valore: Math.round(valore * 100) / 100,
-    soglia,
-    premio: target.premio,
-    raggiunto,
-    premioMaturato: raggiunto ? target.premio : 0,
+    oreLavorate: Math.round(oreLavorate * 100) / 100,
+    oreContratto: Math.round(oreContratto * 100) / 100,
+    oreExtra: Math.round(oreExtra * 100) / 100,
   }
 }
 
-/** Avanzamento incentivi (referral / SPA / Reformer) rispetto alle soglie del mese. */
+/** Avanzamento incentivi del mese: referral a scaglioni, budget, ore extra, SPA/Reformer a pezzi. */
 export async function getBudgetIncentivi(req: Request, res: Response) {
   try {
     const u = getScopedUser(req)
@@ -3630,6 +3669,7 @@ export async function getBudgetIncentivi(req: Request, res: Response) {
     const mese = Number.isFinite(mRaw) && mRaw >= 1 && mRaw <= 12 ? Math.trunc(mRaw) : now.getMonth() + 1
     const targets = budgetIncentivi.get(anno, mese)
     const { fromIso, toInclusive, toExclusive } = meseRangeIso(anno, mese)
+    const lastDay = Number(toInclusive.slice(8, 10))
     let labels = [...budgetPerConsulente.getConsulentiLabels()]
     const scoped = u.role === "operatore" ? getOperatoreConsulenteNome(req) : null
     if (scoped) {
@@ -3639,20 +3679,47 @@ export async function getBudgetIncentivi(req: Request, res: Response) {
     const perConsulente = await Promise.all(
       labels.map(async (consulente) => {
         const idUtente = await resolveConsultantId(consulente)
-        const [referralN, spa, reformer] = await Promise.all([
+        const budgetMese = budgetConsulenteSalvato(anno, mese, budgetLabelForConsulente(consulente) ?? consulente)
+        const oreRows = oreLavorateStore
+          .list({ consulenteNome: consulente, anno, mese })
+          .filter((r) => r.giorno >= fromIso && r.giorno <= toInclusive)
+        const [referralN, spa, reformer, consuntivo] = await Promise.all([
           countReferralMese(consulente, fromIso, toExclusive),
           gestionaleSql.getVenditeIncentivoLinea(fromIso, toInclusive, "spa", idUtente),
           gestionaleSql.getVenditeIncentivoLinea(fromIso, toInclusive, "reformer", idUtente),
+          gestionaleSql.isGestionaleConfigured() && idUtente
+            ? gestionaleSql.getVenditeProgressivoMese(anno, mese, lastDay, idUtente)
+            : Promise.resolve(0),
         ])
-        const ref = evalIncentivo(referralN, targets.referral)
-        const spaRow = evalIncentivo(spa.euro, targets.spa)
-        const refRow = evalIncentivo(reformer.euro, targets.reformer)
+        const referral = budgetIncentivi.evalReferral(referralN, targets.referral)
+        const spaRow = budgetIncentivi.evalVenditaCount(spa.n, targets.spa)
+        const reformerRow = budgetIncentivi.evalVenditaCount(reformer.n, targets.reformer)
+        const budgetHit = budgetIncentivi.evalRaggiungimentoBudget(
+          consuntivo,
+          budgetMese,
+          targets.raggiungimentoBudgetEuro
+        )
+        const oreSettimanali = budgetIncentivi.oreSettimanaliDi(consulente)
+        const oreCalc = oreExtraVsSettimanali(oreRows, oreSettimanali, fromIso, toInclusive)
+        const ore = budgetIncentivi.evalOreExtra({
+          ...oreCalc,
+          oreSettimanali,
+          euroOra: targets.oreExtraEuroOra,
+        })
+        const premiTotale =
+          referral.premioMaturato +
+          spaRow.premioMaturato +
+          reformerRow.premioMaturato +
+          budgetHit.premioMaturato +
+          ore.premioMaturato
         return {
           consulente,
-          referral: { ...ref, n: referralN },
-          spa: { ...spaRow, n: spa.n, euro: spa.euro },
-          reformer: { ...refRow, n: reformer.n, euro: reformer.euro },
-          premiTotale: ref.premioMaturato + spaRow.premioMaturato + refRow.premioMaturato,
+          referral,
+          spa: spaRow,
+          reformer: reformerRow,
+          budget: budgetHit,
+          oreExtra: ore,
+          premiTotale: Math.round(premiTotale * 100) / 100,
         }
       })
     )

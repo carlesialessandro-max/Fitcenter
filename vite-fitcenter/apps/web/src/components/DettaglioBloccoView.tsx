@@ -101,14 +101,8 @@ export function TabellaConsulenti({ rows }: { rows: DettaglioConsulente[] }) {
   )
 }
 
-function fmtIncentivoCount(n: number, soglia: number, raggiunto: boolean): string {
-  if (!soglia) return "—"
-  return `${n} / ${soglia}${raggiunto ? " ✓" : ""}`
-}
-
-function fmtIncentivoEuro(euro: number, soglia: number, raggiunto: boolean): string {
-  if (!soglia) return "—"
-  return `€${Math.round(euro).toLocaleString("it-IT")} / €${Math.round(soglia).toLocaleString("it-IT")}${raggiunto ? " ✓" : ""}`
+function fmtEuroInt(n: number): string {
+  return `€${Math.round(n).toLocaleString("it-IT")}`
 }
 
 export function TabellaIncentivi({
@@ -118,48 +112,64 @@ export function TabellaIncentivi({
   data: BudgetIncentiviProgressResponse
   titolo?: string
 }) {
-  const hasAny =
-    data.targets.referral.soglia > 0 || data.targets.spa.soglia > 0 || data.targets.reformer.soglia > 0
-  if (!hasAny && data.perConsulente.every((r) => r.premiTotale === 0 && !r.referral.n && !r.spa.n && !r.reformer.n)) {
-    return (
-      <p className="mt-2 text-xs text-zinc-500">
-        Nessun incentivo impostato per questo mese.
-      </p>
-    )
-  }
   return (
     <div className="mt-3">
       {titolo ? <p className="mb-2 text-xs font-medium uppercase tracking-wider text-zinc-500">{titolo}</p> : null}
       <div className="overflow-x-auto rounded-lg border border-zinc-700">
-        <table className="w-full text-sm">
+        <table className="w-full min-w-[44rem] text-sm">
           <thead>
             <tr className="bg-violet-950/70 text-zinc-100">
-              <th className="px-4 py-2.5 text-left font-medium">Consulente</th>
-              <th className="px-4 py-2.5 text-right font-medium">Referral</th>
-              <th className="px-4 py-2.5 text-right font-medium">Vendita SPA</th>
-              <th className="px-4 py-2.5 text-right font-medium">Vendita Reformer</th>
-              <th className="px-4 py-2.5 text-right font-medium">Premi</th>
+              <th className="px-3 py-2.5 text-left font-medium">Consulente</th>
+              <th className="px-3 py-2.5 text-right font-medium">Referral</th>
+              <th className="px-3 py-2.5 text-right font-medium">Budget 100%</th>
+              <th className="px-3 py-2.5 text-right font-medium">Ore extra</th>
+              <th className="px-3 py-2.5 text-right font-medium">SPA</th>
+              <th className="px-3 py-2.5 text-right font-medium">Reformer</th>
+              <th className="px-3 py-2.5 text-right font-medium">Premi</th>
             </tr>
           </thead>
           <tbody className="text-zinc-300">
             {data.perConsulente.map((r) => (
               <tr key={r.consulente} className="border-t border-zinc-700/50 hover:bg-zinc-800/30">
-                <td className="px-4 py-2 font-medium text-zinc-200">{r.consulente}</td>
-                <td className={`px-4 py-2 text-right ${r.referral.raggiunto ? "text-emerald-400" : ""}`}>
-                  {fmtIncentivoCount(r.referral.n ?? r.referral.valore, r.referral.soglia, r.referral.raggiunto)}
-                </td>
-                <td className={`px-4 py-2 text-right ${r.spa.raggiunto ? "text-emerald-400" : ""}`}>
-                  {fmtIncentivoEuro(r.spa.euro ?? r.spa.valore, r.spa.soglia, r.spa.raggiunto)}
-                  {(r.spa.n ?? 0) > 0 ? <span className="ml-1 text-[11px] text-zinc-500">({r.spa.n})</span> : null}
-                </td>
-                <td className={`px-4 py-2 text-right ${r.reformer.raggiunto ? "text-emerald-400" : ""}`}>
-                  {fmtIncentivoEuro(r.reformer.euro ?? r.reformer.valore, r.reformer.soglia, r.reformer.raggiunto)}
-                  {(r.reformer.n ?? 0) > 0 ? (
-                    <span className="ml-1 text-[11px] text-zinc-500">({r.reformer.n})</span>
+                <td className="px-3 py-2 font-medium text-zinc-200">{r.consulente}</td>
+                <td className={`px-3 py-2 text-right ${r.referral.raggiunto ? "text-emerald-400" : ""}`}>
+                  <div>
+                    {r.referral.n} / {r.referral.soglia || "—"}
+                    {r.referral.raggiunto ? " ✓" : ""}
+                  </div>
+                  {r.referral.premioMaturato ? (
+                    <div className="text-[11px] text-amber-400/90">{fmtEuroInt(r.referral.premioMaturato)}</div>
                   ) : null}
                 </td>
-                <td className="px-4 py-2 text-right font-medium text-amber-400">
-                  {r.premiTotale ? `€${r.premiTotale.toLocaleString("it-IT")}` : "—"}
+                <td className={`px-3 py-2 text-right ${r.budget.raggiunto ? "text-emerald-400" : ""}`}>
+                  {r.budget.raggiunto ? "sì ✓" : "no"}
+                  {r.budget.premioMaturato ? (
+                    <div className="text-[11px] text-amber-400/90">{fmtEuroInt(r.budget.premioMaturato)}</div>
+                  ) : null}
+                </td>
+                <td className="px-3 py-2 text-right">
+                  {r.oreExtra.oreExtra ? `${r.oreExtra.oreExtra.toLocaleString("it-IT")} h` : "—"}
+                  {r.oreExtra.oreSettimanali ? (
+                    <div className="text-[11px] text-zinc-500">{r.oreExtra.oreSettimanali} h/sett.</div>
+                  ) : null}
+                  {r.oreExtra.premioMaturato ? (
+                    <div className="text-[11px] text-amber-400/90">{fmtEuroInt(r.oreExtra.premioMaturato)}</div>
+                  ) : null}
+                </td>
+                <td className={`px-3 py-2 text-right ${r.spa.premioMaturato ? "text-emerald-400" : ""}`}>
+                  {r.spa.n} pz
+                  {r.spa.premioMaturato ? (
+                    <div className="text-[11px] text-amber-400/90">{fmtEuroInt(r.spa.premioMaturato)}</div>
+                  ) : null}
+                </td>
+                <td className={`px-3 py-2 text-right ${r.reformer.premioMaturato ? "text-emerald-400" : ""}`}>
+                  {r.reformer.n} pz
+                  {r.reformer.premioMaturato ? (
+                    <div className="text-[11px] text-amber-400/90">{fmtEuroInt(r.reformer.premioMaturato)}</div>
+                  ) : null}
+                </td>
+                <td className="px-3 py-2 text-right font-medium text-amber-400">
+                  {r.premiTotale ? fmtEuroInt(r.premiTotale) : "—"}
                 </td>
               </tr>
             ))}
@@ -167,8 +177,9 @@ export function TabellaIncentivi({
         </table>
       </div>
       <p className="mt-1.5 text-[11px] text-zinc-500">
-        Referral: numero nel mese. SPA e Reformer: vendita in euro (il numero tra parentesi è quante vendite). Il premio
-        scatta al raggiungimento della soglia impostata in budget.
+        Referral: 10 → 100 €, poi +5 € ciascuno fino a 15, +10 € oltre. Budget: 100 € se raggiungono il 100%. Ore extra:
+        10 €/ora oltre l’orario settimanale (Carmen 40h, Serena e Ombretta 30h). SPA e Reformer: n. abbonamenti venduti,
+        premio per pezzo.
       </p>
     </div>
   )

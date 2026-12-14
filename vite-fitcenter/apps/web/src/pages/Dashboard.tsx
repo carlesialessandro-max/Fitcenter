@@ -24,9 +24,11 @@ const COLORS_FONTE = ["#3b82f6", "#22c55e", "#f97316"]
 
 function emptyIncentivi(): BudgetIncentiviMese {
   return {
-    referral: { soglia: 0, premio: 0 },
-    spa: { soglia: 0, premio: 0 },
-    reformer: { soglia: 0, premio: 0 },
+    referral: { soglia: 10, premio: 100, extraFinoA: 15, extra1Euro: 5, extra2Euro: 10 },
+    spa: { premioOgni: 0, soglia: 0, premioSoglia: 0, extraOltre: 0 },
+    reformer: { premioOgni: 0, soglia: 0, premioSoglia: 0, extraOltre: 0 },
+    raggiungimentoBudgetEuro: 100,
+    oreExtraEuroOra: 10,
   }
 }
 
@@ -129,7 +131,17 @@ export function Dashboard() {
       .forEach((p) => { byLabel[p.consulenteLabel] = p.budget })
     setBudgetPerConsulente(byLabel)
     const inc = budgetData.incentivi?.find((row) => row.anno === budgetAnno && row.mese === budgetMese)?.incentivi
-    setBudgetIncentivi(inc ? { ...inc, referral: { ...inc.referral }, spa: { ...inc.spa }, reformer: { ...inc.reformer } } : emptyIncentivi())
+    setBudgetIncentivi(
+      inc
+        ? {
+            ...emptyIncentivi(),
+            ...inc,
+            referral: { ...emptyIncentivi().referral, ...inc.referral },
+            spa: { ...emptyIncentivi().spa, ...inc.spa },
+            reformer: { ...emptyIncentivi().reformer, ...inc.reformer },
+          }
+        : emptyIncentivi()
+    )
   }, [budgetModal, budgetData?.perConsulente, budgetData?.incentivi, budgetAnno, budgetMese])
 
   const totaleBudgetForm = (budgetData?.consulenti ?? []).reduce((s, label) => {
@@ -523,7 +535,7 @@ export function Dashboard() {
                     <p className="mb-2 mt-4 text-xs font-medium uppercase tracking-wider text-zinc-500">Dettaglio per consulente</p>
                     <TabellaConsulenti rows={dettaglioGiornoMese.dettaglioMese.perConsulente} />
                     {incentiviProgress ? (
-                      <TabellaIncentivi data={incentiviProgress} titolo="Incentivi extra (referral / SPA / Reformer)" />
+                      <TabellaIncentivi data={incentiviProgress} titolo="Incentivi (referral, budget, ore extra, SPA, Reformer)" />
                     ) : null}
                   </>
                 )}
@@ -646,8 +658,8 @@ export function Dashboard() {
           <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-900 p-4">
             <h3 className="text-lg font-semibold text-zinc-100">Budget per consulente (totale mese = somma)</h3>
             <p className="mt-1 text-xs text-zinc-500">
-              Vendite abbonamenti per consulente, più incentivi extra (referral, SPA, Reformer) se raggiungono la soglia
-              nel mese. I valori restano consultabili negli anni successivi.
+              Budget vendite abbonamenti per consulente, più regole incentivo (referral a scaglioni, 100% budget, ore
+              extra, SPA e Reformer a pezzi).
             </p>
             <div className="mt-4 space-y-3">
               <div className="grid grid-cols-2 gap-3">
@@ -707,71 +719,196 @@ export function Dashboard() {
                   <span className="ml-1 text-amber-500/90">— inserisci i tre importi e salva</span>
                 )}
               </p>
-              <div className="rounded-lg border border-violet-900/50 bg-violet-950/20 p-3">
-                <h4 className="text-sm font-medium text-zinc-200">Incentivi extra (stessi per tutte)</h4>
-                <p className="mt-0.5 text-[11px] text-zinc-500">
-                  Se nel mese raggiungono la soglia, scatta il premio. Referral = numero; SPA e Reformer = vendita in
-                  euro.
-                </p>
-                <div className="mt-3 overflow-x-auto">
-                  <table className="w-full min-w-[28rem] text-left text-xs text-zinc-300">
-                    <thead>
-                      <tr className="border-b border-zinc-800 text-zinc-500">
-                        <th className="py-1 pr-2">Incentivo</th>
-                        <th className="py-1 pr-2 text-right">Soglia</th>
-                        <th className="py-1 text-right">Premio €</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(
-                        [
-                          { key: "referral" as const, label: "Referral", hint: "n. clienti" },
-                          { key: "spa" as const, label: "Vendita SPA", hint: "€" },
-                          { key: "reformer" as const, label: "Vendita Reformer", hint: "€" },
-                        ] as const
-                      ).map((row) => (
-                        <tr key={row.key} className="border-b border-zinc-800/60">
-                          <td className="py-1.5 pr-2">
-                            {row.label}
-                            <span className="ml-1 text-[10px] text-zinc-500">{row.hint}</span>
-                          </td>
-                          <td className="py-1.5 pr-2">
-                            <input
-                              type="number"
-                              min={0}
-                              step={row.key === "referral" ? 1 : 100}
-                              value={budgetIncentivi[row.key].soglia || ""}
-                              onChange={(e) => {
-                                const n = e.target.value === "" ? 0 : Number(e.target.value)
-                                setBudgetIncentivi((prev) => ({
-                                  ...prev,
-                                  [row.key]: { ...prev[row.key], soglia: Number.isFinite(n) ? n : 0 },
-                                }))
-                              }}
-                              className="w-full rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-right text-zinc-100"
-                            />
-                          </td>
-                          <td className="py-1.5">
-                            <input
-                              type="number"
-                              min={0}
-                              step={50}
-                              value={budgetIncentivi[row.key].premio || ""}
-                              onChange={(e) => {
-                                const n = e.target.value === "" ? 0 : Number(e.target.value)
-                                setBudgetIncentivi((prev) => ({
-                                  ...prev,
-                                  [row.key]: { ...prev[row.key], premio: Number.isFinite(n) ? n : 0 },
-                                }))
-                              }}
-                              className="w-full rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-right text-zinc-100"
-                            />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+              <div className="rounded-lg border border-violet-900/50 bg-violet-950/20 p-3 space-y-4">
+                <div>
+                  <h4 className="text-sm font-medium text-zinc-200">Regole incentivo (stesse per tutte)</h4>
+                  <p className="mt-0.5 text-[11px] text-zinc-500">
+                    Referral come da foglio: 10 → 100 €, da 10 a 15 → +5 € ciascuno, oltre 15 → +10 €. Budget raggiunto
+                    100 €. Ore extra 10 €/ora oltre Carmen 40h / Serena e Ombretta 30h a settimana. SPA e Reformer: pezzi
+                    venduti, non euro.
+                  </p>
                 </div>
+                <div className="grid gap-2 text-xs text-zinc-300 sm:grid-cols-2">
+                  <label className="grid gap-1">
+                    Obiettivo referral (n)
+                    <input
+                      type="number"
+                      min={0}
+                      value={budgetIncentivi.referral.soglia || ""}
+                      onChange={(e) =>
+                        setBudgetIncentivi((p) => ({
+                          ...p,
+                          referral: { ...p.referral, soglia: Number(e.target.value) || 0 },
+                        }))
+                      }
+                      className="rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-100"
+                    />
+                  </label>
+                  <label className="grid gap-1">
+                    Premio al raggiungimento (€)
+                    <input
+                      type="number"
+                      min={0}
+                      value={budgetIncentivi.referral.premio || ""}
+                      onChange={(e) =>
+                        setBudgetIncentivi((p) => ({
+                          ...p,
+                          referral: { ...p.referral, premio: Number(e.target.value) || 0 },
+                        }))
+                      }
+                      className="rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-100"
+                    />
+                  </label>
+                  <label className="grid gap-1">
+                    Extra 1 fino a (n)
+                    <input
+                      type="number"
+                      min={0}
+                      value={budgetIncentivi.referral.extraFinoA || ""}
+                      onChange={(e) =>
+                        setBudgetIncentivi((p) => ({
+                          ...p,
+                          referral: { ...p.referral, extraFinoA: Number(e.target.value) || 0 },
+                        }))
+                      }
+                      className="rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-100"
+                    />
+                  </label>
+                  <label className="grid gap-1">
+                    Extra 1 € ciascuno (10→15)
+                    <input
+                      type="number"
+                      min={0}
+                      value={budgetIncentivi.referral.extra1Euro || ""}
+                      onChange={(e) =>
+                        setBudgetIncentivi((p) => ({
+                          ...p,
+                          referral: { ...p.referral, extra1Euro: Number(e.target.value) || 0 },
+                        }))
+                      }
+                      className="rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-100"
+                    />
+                  </label>
+                  <label className="grid gap-1 sm:col-span-2">
+                    Extra 2 € ciascuno (oltre 15)
+                    <input
+                      type="number"
+                      min={0}
+                      value={budgetIncentivi.referral.extra2Euro || ""}
+                      onChange={(e) =>
+                        setBudgetIncentivi((p) => ({
+                          ...p,
+                          referral: { ...p.referral, extra2Euro: Number(e.target.value) || 0 },
+                        }))
+                      }
+                      className="rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-100"
+                    />
+                  </label>
+                  <label className="grid gap-1">
+                    Premio se raggiungono il budget (€)
+                    <input
+                      type="number"
+                      min={0}
+                      value={budgetIncentivi.raggiungimentoBudgetEuro || ""}
+                      onChange={(e) =>
+                        setBudgetIncentivi((p) => ({
+                          ...p,
+                          raggiungimentoBudgetEuro: Number(e.target.value) || 0,
+                        }))
+                      }
+                      className="rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-100"
+                    />
+                  </label>
+                  <label className="grid gap-1">
+                    Ore extra (€ / ora, Carmen 40h · Serena/Ombretta 30h)
+                    <input
+                      type="number"
+                      min={0}
+                      value={budgetIncentivi.oreExtraEuroOra || ""}
+                      onChange={(e) =>
+                        setBudgetIncentivi((p) => ({
+                          ...p,
+                          oreExtraEuroOra: Number(e.target.value) || 0,
+                        }))
+                      }
+                      className="rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-100"
+                    />
+                  </label>
+                </div>
+                {(["spa", "reformer"] as const).map((key) => (
+                  <div key={key} className="border-t border-zinc-800/80 pt-3">
+                    <p className="text-xs font-medium text-zinc-200">
+                      {key === "spa" ? "SPA" : "Reformer"} — n. abbonamenti venduti
+                    </p>
+                    <p className="text-[11px] text-zinc-500">
+                      Ogni pezzo venduto paga (incentivo a venderli). Bonus extra se raggiungono una soglia, e ancora di
+                      più per ciascuno oltre.
+                    </p>
+                    <div className="mt-2 grid gap-2 text-xs text-zinc-300 sm:grid-cols-2">
+                      <label className="grid gap-1">
+                        € per ogni vendita
+                        <input
+                          type="number"
+                          min={0}
+                          placeholder="es. 20"
+                          value={budgetIncentivi[key].premioOgni || ""}
+                          onChange={(e) =>
+                            setBudgetIncentivi((p) => ({
+                              ...p,
+                              [key]: { ...p[key], premioOgni: Number(e.target.value) || 0 },
+                            }))
+                          }
+                          className="rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-100"
+                        />
+                      </label>
+                      <label className="grid gap-1">
+                        Soglia (n. pezzi)
+                        <input
+                          type="number"
+                          min={0}
+                          value={budgetIncentivi[key].soglia || ""}
+                          onChange={(e) =>
+                            setBudgetIncentivi((p) => ({
+                              ...p,
+                              [key]: { ...p[key], soglia: Number(e.target.value) || 0 },
+                            }))
+                          }
+                          className="rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-100"
+                        />
+                      </label>
+                      <label className="grid gap-1">
+                        Bonus al raggiungimento (€)
+                        <input
+                          type="number"
+                          min={0}
+                          value={budgetIncentivi[key].premioSoglia || ""}
+                          onChange={(e) =>
+                            setBudgetIncentivi((p) => ({
+                              ...p,
+                              [key]: { ...p[key], premioSoglia: Number(e.target.value) || 0 },
+                            }))
+                          }
+                          className="rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-100"
+                        />
+                      </label>
+                      <label className="grid gap-1">
+                        Extra € per pezzo oltre la soglia
+                        <input
+                          type="number"
+                          min={0}
+                          value={budgetIncentivi[key].extraOltre || ""}
+                          onChange={(e) =>
+                            setBudgetIncentivi((p) => ({
+                              ...p,
+                              [key]: { ...p[key], extraOltre: Number(e.target.value) || 0 },
+                            }))
+                          }
+                          className="rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-100"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                ))}
               </div>
               {budgetData?.storico && (
                 <div className="mt-4 rounded-lg border border-zinc-800 bg-zinc-950/50 p-2">

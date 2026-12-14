@@ -220,7 +220,7 @@ export function DettaglioVenditePrimoPiano({
         />
       </div>
       {incentiviProgress ? (
-        <TabellaIncentivi data={incentiviProgress} titolo="I tuoi incentivi extra (referral / SPA / Reformer)" />
+        <TabellaIncentivi data={incentiviProgress} titolo="I tuoi incentivi (referral, budget, ore extra, SPA, Reformer)" />
       ) : null}
     </section>
   )

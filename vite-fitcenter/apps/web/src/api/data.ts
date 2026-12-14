@@ -53,12 +53,27 @@ export type ReferralPresentatiResponse = {
   hint?: string
 }
 
-export type BudgetIncentivoTarget = { soglia: number; premio: number }
+export type BudgetReferralRegola = {
+  soglia: number
+  premio: number
+  extraFinoA: number
+  extra1Euro: number
+  extra2Euro: number
+}
+
+export type BudgetVenditaCountRegola = {
+  premioOgni: number
+  soglia: number
+  premioSoglia: number
+  extraOltre: number
+}
 
 export type BudgetIncentiviMese = {
-  referral: BudgetIncentivoTarget
-  spa: BudgetIncentivoTarget
-  reformer: BudgetIncentivoTarget
+  referral: BudgetReferralRegola
+  spa: BudgetVenditaCountRegola
+  reformer: BudgetVenditaCountRegola
+  raggiungimentoBudgetEuro: number
+  oreExtraEuroOra: number
 }
 
 export type BudgetIncentiviStoricoMese = {
@@ -67,14 +82,20 @@ export type BudgetIncentiviStoricoMese = {
   incentivi: BudgetIncentiviMese
 }
 
-export type BudgetIncentivoAvanzamento = {
-  valore: number
+export type BudgetReferralEval = {
+  n: number
   soglia: number
-  premio: number
+  raggiunto: boolean
+  extra1N: number
+  extra2N: number
+  premioMaturato: number
+}
+
+export type BudgetVenditaCountEval = {
+  n: number
+  soglia: number
   raggiunto: boolean
   premioMaturato: number
-  n?: number
-  euro?: number
 }
 
 export type BudgetIncentiviProgressResponse = {
@@ -85,9 +106,18 @@ export type BudgetIncentiviProgressResponse = {
   targets: BudgetIncentiviMese
   perConsulente: {
     consulente: string
-    referral: BudgetIncentivoAvanzamento
-    spa: BudgetIncentivoAvanzamento
-    reformer: BudgetIncentivoAvanzamento
+    referral: BudgetReferralEval
+    spa: BudgetVenditaCountEval
+    reformer: BudgetVenditaCountEval
+    budget: { consuntivo: number; budget: number; raggiunto: boolean; premioMaturato: number }
+    oreExtra: {
+      oreExtra: number
+      oreLavorate?: number
+      oreContratto?: number
+      oreSettimanali?: number
+      euroOra: number
+      premioMaturato: number
+    }
     premiTotale: number
   }[]
 }
