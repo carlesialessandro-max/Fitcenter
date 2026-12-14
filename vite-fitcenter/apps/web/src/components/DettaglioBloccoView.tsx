@@ -125,6 +125,7 @@ export function TabellaIncentivi({
               <th className="px-3 py-2.5 text-right font-medium">Ore extra</th>
               <th className="px-3 py-2.5 text-right font-medium">SPA</th>
               <th className="px-3 py-2.5 text-right font-medium">Reformer</th>
+              <th className="px-3 py-2.5 text-right font-medium">ESTIVO</th>
               <th className="px-3 py-2.5 text-right font-medium">Premi</th>
             </tr>
           </thead>
@@ -168,6 +169,12 @@ export function TabellaIncentivi({
                     <div className="text-[11px] text-amber-400/90">{fmtEuroInt(r.reformer.premioMaturato)}</div>
                   ) : null}
                 </td>
+                <td className={`px-3 py-2 text-right ${r.estivo.premioMaturato ? "text-emerald-400" : ""}`}>
+                  {r.estivo.n} pz
+                  {r.estivo.premioMaturato ? (
+                    <div className="text-[11px] text-amber-400/90">{fmtEuroInt(r.estivo.premioMaturato)}</div>
+                  ) : null}
+                </td>
                 <td className="px-3 py-2 text-right font-medium text-amber-400">
                   {r.premiTotale ? fmtEuroInt(r.premiTotale) : "—"}
                 </td>
@@ -178,8 +185,8 @@ export function TabellaIncentivi({
       </div>
       <p className="mt-1.5 text-[11px] text-zinc-500">
         Referral: 10 → 100 €, poi +5 € ciascuno fino a 15, +10 € oltre. Budget: 100 € se raggiungono il 100%. Ore extra:
-        10 €/ora oltre l’orario settimanale (Carmen 40h, Serena e Ombretta 30h). SPA e Reformer: n. abbonamenti venduti,
-        premio per pezzo.
+        10 €/ora oltre l’orario settimanale (Carmen 40h, Serena e Ombretta 30h). SPA, Reformer e ESTIVO (piscina esterna /
+        parco acquatico): n. abbonamenti venduti, premio per pezzo. GOLD ESTIVO non conta qui.
       </p>
     </div>
   )

@@ -5488,10 +5488,10 @@ export async function getVenditeBaseEuroPeriodo(
   }
 }
 
-export type IncentivoLineaKind = "spa" | "reformer"
+export type IncentivoLineaKind = "spa" | "reformer" | "estivo"
 
 /**
- * Vendite dedicate SPA o Reformer (escluse dal budget abbonamenti).
+ * Vendite dedicate SPA, Reformer o ESTIVO (piscina esterna / parco acquatico).
  * Una riga per iscrizione: count + somma Totale.
  */
 export async function getVenditeIncentivoLinea(
@@ -5531,7 +5531,19 @@ export async function getVenditeIncentivoLinea(
             OR ${blob} LIKE N'%PACCHETTI PERCORSO SPA%'
             OR (${blob} LIKE N'%SPA%' AND ${blob} NOT LIKE N'%SPARTAN%' AND ${blob} NOT LIKE N'%GOLD%' AND ${blob} NOT LIKE N'%PREMIUM%')
           )`
-        : `${blob} LIKE N'%REFORMER%'`
+        : kind === "estivo"
+          ? `(
+            ${blob} LIKE N'%ESTIVO ADD-ON%'
+            OR ${blob} LIKE N'%PISCINA ESTERNA%'
+            OR ${blob} LIKE N'%PISCINA ESTIVA%'
+            OR ${blob} LIKE N'%PARCO ACQU%'
+            OR (
+              (${blob} LIKE N'%ESTIVO%' OR ${blob} LIKE N'%ESTIVA%')
+              AND ${blob} NOT LIKE N'%GOLD%'
+              AND ${blob} NOT LIKE N'%PREMIUM%'
+            )
+          )`
+          : `${blob} LIKE N'%REFORMER%'`
     const consultantFilter =
       ids.length > 0 ? ` AND R.[${viewCfg.colId}] IN (${ids.map((_, i) => `@id${i}`).join(", ")})` : ""
 

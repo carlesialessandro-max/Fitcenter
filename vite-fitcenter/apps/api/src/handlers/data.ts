@@ -3655,7 +3655,7 @@ function oreExtraVsSettimanali(
   }
 }
 
-/** Avanzamento incentivi del mese: referral a scaglioni, budget, ore extra, SPA/Reformer a pezzi. */
+/** Avanzamento incentivi del mese: referral a scaglioni, budget, ore extra, SPA/Reformer/ESTIVO a pezzi. */
 export async function getBudgetIncentivi(req: Request, res: Response) {
   try {
     const u = getScopedUser(req)
@@ -3683,10 +3683,11 @@ export async function getBudgetIncentivi(req: Request, res: Response) {
         const oreRows = oreLavorateStore
           .list({ consulenteNome: consulente, anno, mese })
           .filter((r) => r.giorno >= fromIso && r.giorno <= toInclusive)
-        const [referralN, spa, reformer, consuntivo] = await Promise.all([
+        const [referralN, spa, reformer, estivo, consuntivo] = await Promise.all([
           countReferralMese(consulente, fromIso, toExclusive),
           gestionaleSql.getVenditeIncentivoLinea(fromIso, toInclusive, "spa", idUtente),
           gestionaleSql.getVenditeIncentivoLinea(fromIso, toInclusive, "reformer", idUtente),
+          gestionaleSql.getVenditeIncentivoLinea(fromIso, toInclusive, "estivo", idUtente),
           gestionaleSql.isGestionaleConfigured() && idUtente
             ? gestionaleSql.getVenditeProgressivoMese(anno, mese, lastDay, idUtente)
             : Promise.resolve(0),
@@ -3694,6 +3695,7 @@ export async function getBudgetIncentivi(req: Request, res: Response) {
         const referral = budgetIncentivi.evalReferral(referralN, targets.referral)
         const spaRow = budgetIncentivi.evalVenditaCount(spa.n, targets.spa)
         const reformerRow = budgetIncentivi.evalVenditaCount(reformer.n, targets.reformer)
+        const estivoRow = budgetIncentivi.evalVenditaCount(estivo.n, targets.estivo)
         const budgetHit = budgetIncentivi.evalRaggiungimentoBudget(
           consuntivo,
           budgetMese,
@@ -3710,6 +3712,7 @@ export async function getBudgetIncentivi(req: Request, res: Response) {
           referral.premioMaturato +
           spaRow.premioMaturato +
           reformerRow.premioMaturato +
+          estivoRow.premioMaturato +
           budgetHit.premioMaturato +
           ore.premioMaturato
         return {
@@ -3717,6 +3720,7 @@ export async function getBudgetIncentivi(req: Request, res: Response) {
           referral,
           spa: spaRow,
           reformer: reformerRow,
+          estivo: estivoRow,
           budget: budgetHit,
           oreExtra: ore,
           premiTotale: Math.round(premiTotale * 100) / 100,

@@ -27,6 +27,7 @@ function emptyIncentivi(): BudgetIncentiviMese {
     referral: { soglia: 10, premio: 100, extraFinoA: 15, extra1Euro: 5, extra2Euro: 10 },
     spa: { premioOgni: 0, soglia: 0, premioSoglia: 0, extraOltre: 0 },
     reformer: { premioOgni: 0, soglia: 0, premioSoglia: 0, extraOltre: 0 },
+    estivo: { premioOgni: 0, soglia: 0, premioSoglia: 0, extraOltre: 0 },
     raggiungimentoBudgetEuro: 100,
     oreExtraEuroOra: 10,
   }
@@ -139,6 +140,7 @@ export function Dashboard() {
             referral: { ...emptyIncentivi().referral, ...inc.referral },
             spa: { ...emptyIncentivi().spa, ...inc.spa },
             reformer: { ...emptyIncentivi().reformer, ...inc.reformer },
+            estivo: { ...emptyIncentivi().estivo, ...inc.estivo },
           }
         : emptyIncentivi()
     )
@@ -535,7 +537,7 @@ export function Dashboard() {
                     <p className="mb-2 mt-4 text-xs font-medium uppercase tracking-wider text-zinc-500">Dettaglio per consulente</p>
                     <TabellaConsulenti rows={dettaglioGiornoMese.dettaglioMese.perConsulente} />
                     {incentiviProgress ? (
-                      <TabellaIncentivi data={incentiviProgress} titolo="Incentivi (referral, budget, ore extra, SPA, Reformer)" />
+                      <TabellaIncentivi data={incentiviProgress} titolo="Incentivi (referral, budget, ore extra, SPA, Reformer, ESTIVO)" />
                     ) : null}
                   </>
                 )}
@@ -724,8 +726,8 @@ export function Dashboard() {
                   <h4 className="text-sm font-medium text-zinc-200">Regole incentivo (stesse per tutte)</h4>
                   <p className="mt-0.5 text-[11px] text-zinc-500">
                     Referral come da foglio: 10 → 100 €, da 10 a 15 → +5 € ciascuno, oltre 15 → +10 €. Budget raggiunto
-                    100 €. Ore extra 10 €/ora oltre Carmen 40h / Serena e Ombretta 30h a settimana. SPA e Reformer: pezzi
-                    venduti, non euro.
+                    100 €. Ore extra 10 €/ora oltre Carmen 40h / Serena e Ombretta 30h a settimana. SPA, Reformer e
+                    ESTIVO (piscina esterna / parco acquatico): pezzi venduti, non euro.
                   </p>
                 </div>
                 <div className="grid gap-2 text-xs text-zinc-300 sm:grid-cols-2">
@@ -835,10 +837,15 @@ export function Dashboard() {
                     />
                   </label>
                 </div>
-                {(["spa", "reformer"] as const).map((key) => (
+                {(["spa", "reformer", "estivo"] as const).map((key) => (
                   <div key={key} className="border-t border-zinc-800/80 pt-3">
                     <p className="text-xs font-medium text-zinc-200">
-                      {key === "spa" ? "SPA" : "Reformer"} — n. abbonamenti venduti
+                      {key === "spa"
+                        ? "SPA"
+                        : key === "reformer"
+                          ? "Reformer"
+                          : "ESTIVO (piscina esterna / parco acquatico)"}{" "}
+                      — n. abbonamenti venduti
                     </p>
                     <p className="text-[11px] text-zinc-500">
                       Ogni pezzo venduto paga (incentivo a venderli). Bonus extra se raggiungono una soglia, e ancora di

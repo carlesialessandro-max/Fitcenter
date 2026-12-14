@@ -9,7 +9,7 @@ export type ReferralRegola = {
   extra2Euro: number
 }
 
-/** SPA / Reformer: conteggio abbonamenti, premio per vendita per spingere a venderli. */
+/** SPA / Reformer / ESTIVO: conteggio abbonamenti, premio per vendita per spingere a venderli. */
 export type VenditaCountRegola = {
   /** Euro per ogni abbonamento venduto (anche il primo). */
   premioOgni: number
@@ -24,6 +24,7 @@ export type IncentiviMese = {
   referral: ReferralRegola
   spa: VenditaCountRegola
   reformer: VenditaCountRegola
+  estivo: VenditaCountRegola
   raggiungimentoBudgetEuro: number
   oreExtraEuroOra: number
 }
@@ -32,6 +33,7 @@ export const DEFAULT_INCENTIVI: IncentiviMese = {
   referral: { soglia: 10, premio: 100, extraFinoA: 15, extra1Euro: 5, extra2Euro: 10 },
   spa: { premioOgni: 0, soglia: 0, premioSoglia: 0, extraOltre: 0 },
   reformer: { premioOgni: 0, soglia: 0, premioSoglia: 0, extraOltre: 0 },
+  estivo: { premioOgni: 0, soglia: 0, premioSoglia: 0, extraOltre: 0 },
   raggiungimentoBudgetEuro: 100,
   oreExtraEuroOra: 10,
 }
@@ -78,6 +80,7 @@ function cloneDefaults(): IncentiviMese {
     referral: { ...d.referral },
     spa: { ...d.spa },
     reformer: { ...d.reformer },
+    estivo: { ...d.estivo },
     raggiungimentoBudgetEuro: d.raggiungimentoBudgetEuro,
     oreExtraEuroOra: d.oreExtraEuroOra,
   }
@@ -113,6 +116,7 @@ function normMese(raw: unknown): IncentiviMese {
     referral: normReferral(o.referral),
     spa: normVendita(o.spa),
     reformer: normVendita(o.reformer),
+    estivo: normVendita(o.estivo),
     raggiungimentoBudgetEuro: posInt(o.raggiungimentoBudgetEuro, DEFAULT_INCENTIVI.raggiungimentoBudgetEuro),
     oreExtraEuroOra: posNum(o.oreExtraEuroOra, DEFAULT_INCENTIVI.oreExtraEuroOra),
   }
@@ -148,6 +152,7 @@ export function set(anno: number, mese: number, next: Partial<IncentiviMese>): I
     referral: next.referral ?? cur.referral,
     spa: next.spa ?? cur.spa,
     reformer: next.reformer ?? cur.reformer,
+    estivo: next.estivo ?? cur.estivo,
   })
   store.set(key(anno, mese), merged)
   persist()

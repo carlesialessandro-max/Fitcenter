@@ -72,6 +72,7 @@ export type BudgetIncentiviMese = {
   referral: BudgetReferralRegola
   spa: BudgetVenditaCountRegola
   reformer: BudgetVenditaCountRegola
+  estivo: BudgetVenditaCountRegola
   raggiungimentoBudgetEuro: number
   oreExtraEuroOra: number
 }
@@ -109,6 +110,7 @@ export type BudgetIncentiviProgressResponse = {
     referral: BudgetReferralEval
     spa: BudgetVenditaCountEval
     reformer: BudgetVenditaCountEval
+    estivo: BudgetVenditaCountEval
     budget: { consuntivo: number; budget: number; raggiunto: boolean; premioMaturato: number }
     oreExtra: {
       oreExtra: number
