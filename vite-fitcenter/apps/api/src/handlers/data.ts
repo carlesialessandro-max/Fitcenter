@@ -3619,7 +3619,11 @@ function isWeekdayIso(iso: string): boolean {
   return dow >= 1 && dow <= 5
 }
 
-/** Extra vs orario settimanale (Carmen 40h, Serena/Ombretta 30h): ogni settimana a sé, senza compensare. */
+/**
+ * Extra vs orario settimanale (Carmen 40h, Serena/Ombretta 30h).
+ * Ogni settimana a sé: extra solo se le ore di quella settimana superano 30/40,
+ * anche se la settimana è spezzata sul mese (niente extra “a giornata”).
+ */
 function oreExtraVsSettimanali(
   rows: { giorno: string; oraInizio: string; oraFine: string }[],
   weeklyHours: number,
@@ -3644,9 +3648,8 @@ function oreExtraVsSettimanali(
   let oreContratto = 0
   let oreExtra = 0
   for (const w of weeks.values()) {
-    const attese = weeklyHours * (w.weekdays / 5)
-    oreContratto += attese
-    oreExtra += Math.max(0, w.worked - attese)
+    oreContratto += weeklyHours * (w.weekdays / 5)
+    oreExtra += Math.max(0, w.worked - weeklyHours)
   }
   return {
     oreLavorate: Math.round(oreLavorate * 100) / 100,
