@@ -53,6 +53,45 @@ export type ReferralPresentatiResponse = {
   hint?: string
 }
 
+export type BudgetIncentivoTarget = { soglia: number; premio: number }
+
+export type BudgetIncentiviMese = {
+  referral: BudgetIncentivoTarget
+  spa: BudgetIncentivoTarget
+  reformer: BudgetIncentivoTarget
+}
+
+export type BudgetIncentiviStoricoMese = {
+  anno: number
+  mese: number
+  incentivi: BudgetIncentiviMese
+}
+
+export type BudgetIncentivoAvanzamento = {
+  valore: number
+  soglia: number
+  premio: number
+  raggiunto: boolean
+  premioMaturato: number
+  n?: number
+  euro?: number
+}
+
+export type BudgetIncentiviProgressResponse = {
+  anno: number
+  mese: number
+  from: string
+  to: string
+  targets: BudgetIncentiviMese
+  perConsulente: {
+    consulente: string
+    referral: BudgetIncentivoAvanzamento
+    spa: BudgetIncentivoAvanzamento
+    reformer: BudgetIncentivoAvanzamento
+    premiTotale: number
+  }[]
+}
+
 function withConsulente(url: string, consulente?: string) {
   if (!consulente) return url
   const sep = url.includes("?") ? "&" : "?"
@@ -251,15 +290,28 @@ export const dataApi = {
         salvato: boolean
         perConsulente: Record<string, number>
       }[]
+      incentivi?: BudgetIncentiviStoricoMese[]
       anniDisponibili?: number[]
     }>(`/data/budget${anno != null ? `?anno=${anno}` : ""}`),
-  setBudget: (anno: number, mese: number, budget: number, consulenteLabel?: string) =>
-    api.post<{ anno: number; mese: number; budget?: number; consulenteLabel?: string }>("/data/budget", {
-      anno,
-      mese,
-      budget,
-      consulenteLabel,
-    }),
+  setBudget: (
+    anno: number,
+    mese: number,
+    budget: number | undefined,
+    consulenteLabel?: string,
+    incentivi?: BudgetIncentiviMese
+  ) =>
+    api.post<{ anno: number; mese: number; budget?: number; consulenteLabel?: string; incentivi?: BudgetIncentiviMese }>(
+      "/data/budget",
+      {
+        anno,
+        mese,
+        budget,
+        consulenteLabel,
+        incentivi,
+      }
+    ),
+  getBudgetIncentivi: (anno: number, mese: number) =>
+    api.get<BudgetIncentiviProgressResponse>(`/data/budget-incentivi?anno=${anno}&mese=${mese}`),
   getLeads: () => api.get<Lead[]>("/data/leads"),
   assignLeadToMe: (id: string) => api.post<Lead>(`/data/leads/${encodeURIComponent(id)}/assign-me`, {}),
   /** Periodo Campus: 1 marzo (anno calendario Europe/Rome) → oggi (stesso fuso del browser). */

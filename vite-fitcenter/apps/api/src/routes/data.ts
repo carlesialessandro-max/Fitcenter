@@ -1,6 +1,6 @@
 import { Router } from "express"
 import { getRicevuteUtenti, postInviaScontrino } from "../handlers/scontrini.js"
-import { getDashboard, getDettaglioMese, getDettaglioAnno, getVenditeStorico, getVenditeMovimentiCategoriaDurata, getVenditeCross, getTotaliAnni, getClienti, getAbbonamenti, getControlloAttivazionePhon, getAbbonamentiAttiviAnalisi, getAbbonamentiAttiviContatti, getAbbonamentiScadutiCatalogo, getAbbonamentiScadutiContatti, postAbbonamentiAttiviInvia, getAbbonamentiAttiviInvii, deleteAbbonamentiAttiviInvio, deleteAbbonamentiAttiviInvii, getBudget, setBudget, getLeadsFromGestionale, assignLeadToMe, getSqlStatus, getDebugConsulenti, getAbbonamentiFollowUp, updateAbbonamentiFollowUp, getCrmAppuntamenti, getCrmAppuntamentiOperatore, getCrmAppuntamentiCliente, getConvalidazioni, getConvalidazioniAdminAll, setConvalidazione, getOreLavorate, postOraLavorata, deleteOraLavorata, getReportConsulenti, getCassaMovimentiUtenti, getDanzaAttiviOggi, getReferralPresentati } from "../handlers/data.js"
+import { getDashboard, getDettaglioMese, getDettaglioAnno, getVenditeStorico, getVenditeMovimentiCategoriaDurata, getVenditeCross, getTotaliAnni, getClienti, getAbbonamenti, getControlloAttivazionePhon, getAbbonamentiAttiviAnalisi, getAbbonamentiAttiviContatti, getAbbonamentiScadutiCatalogo, getAbbonamentiScadutiContatti, postAbbonamentiAttiviInvia, getAbbonamentiAttiviInvii, deleteAbbonamentiAttiviInvio, deleteAbbonamentiAttiviInvii, getBudget, setBudget, getBudgetIncentivi, getLeadsFromGestionale, assignLeadToMe, getSqlStatus, getDebugConsulenti, getAbbonamentiFollowUp, updateAbbonamentiFollowUp, getCrmAppuntamenti, getCrmAppuntamentiOperatore, getCrmAppuntamentiCliente, getConvalidazioni, getConvalidazioniAdminAll, setConvalidazione, getOreLavorate, postOraLavorata, deleteOraLavorata, getReportConsulenti, getCassaMovimentiUtenti, getDanzaAttiviOggi, getReferralPresentati } from "../handlers/data.js"
 import { getMailBlacklist, postMailBlacklist, postMailBlacklistImport, deleteMailBlacklist } from "../handlers/mailBlacklist.js"
 import { getCampus, importCampusPlanningExcel, patchCampusCliente, patchCampusWeekNote } from "../handlers/campus.js"
 import {
@@ -90,6 +90,7 @@ dataRouter.get("/danza/attivi-oggi", requireAdminOrDanza, getDanzaAttiviOggi)
 dataRouter.get("/referral-presentati", getReferralPresentati)
 dataRouter.get("/budget", requireAdmin, getBudget)
 dataRouter.post("/budget", requireAdmin, setBudget)
+dataRouter.get("/budget-incentivi", requireAuth, getBudgetIncentivi)
 dataRouter.get("/leads", getLeadsFromGestionale)
 dataRouter.post("/leads/:id/assign-me", assignLeadToMe)
 dataRouter.get("/abbonamenti-follow-up", getAbbonamentiFollowUp)

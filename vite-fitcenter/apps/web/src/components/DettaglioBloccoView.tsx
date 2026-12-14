@@ -1,4 +1,5 @@
 import type { DettaglioBlocco, DettaglioConsulente } from "@/types/gestionale"
+import type { BudgetIncentiviProgressResponse } from "@/api/data"
 
 export function fmtEuro(n: number) {
   return `${n.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`
@@ -96,6 +97,79 @@ export function TabellaConsulenti({ rows }: { rows: DettaglioConsulente[] }) {
           ))}
         </tbody>
       </table>
+    </div>
+  )
+}
+
+function fmtIncentivoCount(n: number, soglia: number, raggiunto: boolean): string {
+  if (!soglia) return "—"
+  return `${n} / ${soglia}${raggiunto ? " ✓" : ""}`
+}
+
+function fmtIncentivoEuro(euro: number, soglia: number, raggiunto: boolean): string {
+  if (!soglia) return "—"
+  return `€${Math.round(euro).toLocaleString("it-IT")} / €${Math.round(soglia).toLocaleString("it-IT")}${raggiunto ? " ✓" : ""}`
+}
+
+export function TabellaIncentivi({
+  data,
+  titolo,
+}: {
+  data: BudgetIncentiviProgressResponse
+  titolo?: string
+}) {
+  const hasAny =
+    data.targets.referral.soglia > 0 || data.targets.spa.soglia > 0 || data.targets.reformer.soglia > 0
+  if (!hasAny && data.perConsulente.every((r) => r.premiTotale === 0 && !r.referral.n && !r.spa.n && !r.reformer.n)) {
+    return (
+      <p className="mt-2 text-xs text-zinc-500">
+        Nessun incentivo impostato per questo mese.
+      </p>
+    )
+  }
+  return (
+    <div className="mt-3">
+      {titolo ? <p className="mb-2 text-xs font-medium uppercase tracking-wider text-zinc-500">{titolo}</p> : null}
+      <div className="overflow-x-auto rounded-lg border border-zinc-700">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="bg-violet-950/70 text-zinc-100">
+              <th className="px-4 py-2.5 text-left font-medium">Consulente</th>
+              <th className="px-4 py-2.5 text-right font-medium">Referral</th>
+              <th className="px-4 py-2.5 text-right font-medium">Vendita SPA</th>
+              <th className="px-4 py-2.5 text-right font-medium">Vendita Reformer</th>
+              <th className="px-4 py-2.5 text-right font-medium">Premi</th>
+            </tr>
+          </thead>
+          <tbody className="text-zinc-300">
+            {data.perConsulente.map((r) => (
+              <tr key={r.consulente} className="border-t border-zinc-700/50 hover:bg-zinc-800/30">
+                <td className="px-4 py-2 font-medium text-zinc-200">{r.consulente}</td>
+                <td className={`px-4 py-2 text-right ${r.referral.raggiunto ? "text-emerald-400" : ""}`}>
+                  {fmtIncentivoCount(r.referral.n ?? r.referral.valore, r.referral.soglia, r.referral.raggiunto)}
+                </td>
+                <td className={`px-4 py-2 text-right ${r.spa.raggiunto ? "text-emerald-400" : ""}`}>
+                  {fmtIncentivoEuro(r.spa.euro ?? r.spa.valore, r.spa.soglia, r.spa.raggiunto)}
+                  {(r.spa.n ?? 0) > 0 ? <span className="ml-1 text-[11px] text-zinc-500">({r.spa.n})</span> : null}
+                </td>
+                <td className={`px-4 py-2 text-right ${r.reformer.raggiunto ? "text-emerald-400" : ""}`}>
+                  {fmtIncentivoEuro(r.reformer.euro ?? r.reformer.valore, r.reformer.soglia, r.reformer.raggiunto)}
+                  {(r.reformer.n ?? 0) > 0 ? (
+                    <span className="ml-1 text-[11px] text-zinc-500">({r.reformer.n})</span>
+                  ) : null}
+                </td>
+                <td className="px-4 py-2 text-right font-medium text-amber-400">
+                  {r.premiTotale ? `€${r.premiTotale.toLocaleString("it-IT")}` : "—"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-1.5 text-[11px] text-zinc-500">
+        Referral: numero nel mese. SPA e Reformer: vendita in euro (il numero tra parentesi è quante vendite). Il premio
+        scatta al raggiungimento della soglia impostata in budget.
+      </p>
     </div>
   )
 }

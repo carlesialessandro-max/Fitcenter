@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { dataApi } from "@/api/data"
+import { TabellaIncentivi } from "@/components/DettaglioBloccoView"
 import type { DettaglioMeseResponse } from "@/types/gestionale"
 import { useAuth } from "@/contexts/AuthContext"
 
@@ -97,6 +98,11 @@ export function DettaglioVenditePrimoPiano({
     queryFn: () => dataApi.getDettaglioMese(anno, mese, giornoSelezionato, consulenteFilter),
     staleTime: 60_000,
     enabled: !useParentData,
+  })
+  const { data: incentiviProgress } = useQuery({
+    queryKey: ["budget-incentivi", anno, mese],
+    queryFn: () => dataApi.getBudgetIncentivi(anno, mese),
+    staleTime: 60_000,
   })
 
   const data = useParentData ? dettaglio : fetched
@@ -213,6 +219,9 @@ export function DettaglioVenditePrimoPiano({
           sottotitolo={d.meseLabel}
         />
       </div>
+      {incentiviProgress ? (
+        <TabellaIncentivi data={incentiviProgress} titolo="I tuoi incentivi extra (referral / SPA / Reformer)" />
+      ) : null}
     </section>
   )
 }

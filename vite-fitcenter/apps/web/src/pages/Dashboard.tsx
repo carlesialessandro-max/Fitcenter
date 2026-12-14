@@ -14,13 +14,21 @@ import {
   Pie,
   Cell,
 } from "recharts"
-import { dataApi, type OraLavorata } from "@/api/data"
+import { dataApi, type OraLavorata, type BudgetIncentiviMese } from "@/api/data"
 import { chiamateApi } from "@/api/chiamate"
 import { useAuth } from "@/contexts/AuthContext"
 import { DettaglioVenditePrimoPiano } from "@/components/DettaglioVenditePrimoPiano"
-import { KpiRow, TabellaConsulenti } from "@/components/DettaglioBloccoView"
+import { KpiRow, TabellaConsulenti, TabellaIncentivi } from "@/components/DettaglioBloccoView"
 
 const COLORS_FONTE = ["#3b82f6", "#22c55e", "#f97316"]
+
+function emptyIncentivi(): BudgetIncentiviMese {
+  return {
+    referral: { soglia: 0, premio: 0 },
+    spa: { soglia: 0, premio: 0 },
+    reformer: { soglia: 0, premio: 0 },
+  }
+}
 
 function localIsoDate(d = new Date()): string {
   const y = d.getFullYear()
@@ -58,6 +66,7 @@ export function Dashboard() {
   const [budgetAnno, setBudgetAnno] = useState(annoInCorso)
   const [budgetMese, setBudgetMese] = useState(new Date().getMonth() + 1)
   const [budgetPerConsulente, setBudgetPerConsulente] = useState<Record<string, number>>({})
+  const [budgetIncentivi, setBudgetIncentivi] = useState<BudgetIncentiviMese>(emptyIncentivi)
   const now = new Date()
   const [annoConsulente, setAnnoConsulente] = useState(now.getFullYear())
   const [meseConsulente, setMeseConsulente] = useState(now.getMonth() + 1)
@@ -98,10 +107,12 @@ export function Dashboard() {
           await dataApi.setBudget(budgetAnno, budgetMese, val, label)
         }
       }
+      await dataApi.setBudget(budgetAnno, budgetMese, undefined, undefined, budgetIncentivi)
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["dashboard"] })
       queryClient.invalidateQueries({ queryKey: ["budget"] })
+      queryClient.invalidateQueries({ queryKey: ["budget-incentivi"] })
       setBudgetModal(false)
     },
   })
@@ -117,7 +128,9 @@ export function Dashboard() {
       .filter((p) => p.anno === budgetAnno && p.mese === budgetMese)
       .forEach((p) => { byLabel[p.consulenteLabel] = p.budget })
     setBudgetPerConsulente(byLabel)
-  }, [budgetModal, budgetData?.perConsulente, budgetAnno, budgetMese])
+    const inc = budgetData.incentivi?.find((row) => row.anno === budgetAnno && row.mese === budgetMese)?.incentivi
+    setBudgetIncentivi(inc ? { ...inc, referral: { ...inc.referral }, spa: { ...inc.spa }, reformer: { ...inc.reformer } } : emptyIncentivi())
+  }, [budgetModal, budgetData?.perConsulente, budgetData?.incentivi, budgetAnno, budgetMese])
 
   const totaleBudgetForm = (budgetData?.consulenti ?? []).reduce((s, label) => {
     const v = budgetPerConsulente[label]
@@ -132,6 +145,13 @@ export function Dashboard() {
   const meseOggi = role === "admin" ? (oggiDate.getMonth() + 1) : meseConsulente
   const giorniNelMeseSel = new Date(annoOggi, meseOggi, 0).getDate()
   const giornoOggi = role === "admin" ? oggiDate.getDate() : Math.min(giornoConsulente, giorniNelMeseSel)
+
+  const { data: incentiviProgress } = useQuery({
+    queryKey: ["budget-incentivi", annoOggi, meseOggi, role, consulenteNome],
+    queryFn: () => dataApi.getBudgetIncentivi(annoOggi, meseOggi),
+    enabled: role === "admin" || role === "operatore",
+    staleTime: 60_000,
+  })
 
   const {
     data: dettaglioGiornoMese,
@@ -502,6 +522,9 @@ export function Dashboard() {
                   <>
                     <p className="mb-2 mt-4 text-xs font-medium uppercase tracking-wider text-zinc-500">Dettaglio per consulente</p>
                     <TabellaConsulenti rows={dettaglioGiornoMese.dettaglioMese.perConsulente} />
+                    {incentiviProgress ? (
+                      <TabellaIncentivi data={incentiviProgress} titolo="Incentivi extra (referral / SPA / Reformer)" />
+                    ) : null}
                   </>
                 )}
               </section>
@@ -620,9 +643,12 @@ export function Dashboard() {
 
       {budgetModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-900 p-4">
+          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-900 p-4">
             <h3 className="text-lg font-semibold text-zinc-100">Budget per consulente (totale mese = somma)</h3>
-            <p className="mt-1 text-xs text-zinc-500">I valori vengono salvati per anno e mese e restano consultabili negli anni successivi.</p>
+            <p className="mt-1 text-xs text-zinc-500">
+              Vendite abbonamenti per consulente, più incentivi extra (referral, SPA, Reformer) se raggiungono la soglia
+              nel mese. I valori restano consultabili negli anni successivi.
+            </p>
             <div className="mt-4 space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -676,11 +702,77 @@ export function Dashboard() {
                 </div>
               ))}
               <p className="text-xs text-zinc-500">
-                Totale mese: €{Math.round(totaleBudgetForm).toLocaleString("it-IT")}
+                Totale mese abbonamenti: €{Math.round(totaleBudgetForm).toLocaleString("it-IT")}
                 {totaleBudgetForm === 0 && (
                   <span className="ml-1 text-amber-500/90">— inserisci i tre importi e salva</span>
                 )}
               </p>
+              <div className="rounded-lg border border-violet-900/50 bg-violet-950/20 p-3">
+                <h4 className="text-sm font-medium text-zinc-200">Incentivi extra (stessi per tutte)</h4>
+                <p className="mt-0.5 text-[11px] text-zinc-500">
+                  Se nel mese raggiungono la soglia, scatta il premio. Referral = numero; SPA e Reformer = vendita in
+                  euro.
+                </p>
+                <div className="mt-3 overflow-x-auto">
+                  <table className="w-full min-w-[28rem] text-left text-xs text-zinc-300">
+                    <thead>
+                      <tr className="border-b border-zinc-800 text-zinc-500">
+                        <th className="py-1 pr-2">Incentivo</th>
+                        <th className="py-1 pr-2 text-right">Soglia</th>
+                        <th className="py-1 text-right">Premio €</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(
+                        [
+                          { key: "referral" as const, label: "Referral", hint: "n. clienti" },
+                          { key: "spa" as const, label: "Vendita SPA", hint: "€" },
+                          { key: "reformer" as const, label: "Vendita Reformer", hint: "€" },
+                        ] as const
+                      ).map((row) => (
+                        <tr key={row.key} className="border-b border-zinc-800/60">
+                          <td className="py-1.5 pr-2">
+                            {row.label}
+                            <span className="ml-1 text-[10px] text-zinc-500">{row.hint}</span>
+                          </td>
+                          <td className="py-1.5 pr-2">
+                            <input
+                              type="number"
+                              min={0}
+                              step={row.key === "referral" ? 1 : 100}
+                              value={budgetIncentivi[row.key].soglia || ""}
+                              onChange={(e) => {
+                                const n = e.target.value === "" ? 0 : Number(e.target.value)
+                                setBudgetIncentivi((prev) => ({
+                                  ...prev,
+                                  [row.key]: { ...prev[row.key], soglia: Number.isFinite(n) ? n : 0 },
+                                }))
+                              }}
+                              className="w-full rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-right text-zinc-100"
+                            />
+                          </td>
+                          <td className="py-1.5">
+                            <input
+                              type="number"
+                              min={0}
+                              step={50}
+                              value={budgetIncentivi[row.key].premio || ""}
+                              onChange={(e) => {
+                                const n = e.target.value === "" ? 0 : Number(e.target.value)
+                                setBudgetIncentivi((prev) => ({
+                                  ...prev,
+                                  [row.key]: { ...prev[row.key], premio: Number.isFinite(n) ? n : 0 },
+                                }))
+                              }}
+                              className="w-full rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-right text-zinc-100"
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
               {budgetData?.storico && (
                 <div className="mt-4 rounded-lg border border-zinc-800 bg-zinc-950/50 p-2">
                   <h4 className="text-xs font-medium text-zinc-400">Storico salvato — {budgetAnno}</h4>

@@ -5488,6 +5488,84 @@ export async function getVenditeBaseEuroPeriodo(
   }
 }
 
+export type IncentivoLineaKind = "spa" | "reformer"
+
+/**
+ * Vendite dedicate SPA o Reformer (escluse dal budget abbonamenti).
+ * Una riga per iscrizione: count + somma Totale.
+ */
+export async function getVenditeIncentivoLinea(
+  from: string,
+  to: string,
+  kind: IncentivoLineaKind,
+  idConsultant?: string
+): Promise<{ n: number; euro: number }> {
+  const empty = { n: 0, euro: 0 }
+  const p = await getPool()
+  if (!p) return empty
+  try {
+    const viewCfg = getViewVenditeGestionale()
+    const ids = idConsultant ? parseConsultantIds(idConsultant) : []
+    const req = p.request().input("from", sql.VarChar(10), from).input("to", sql.VarChar(10), to)
+    ids.forEach((id, i) => req.input(`id${i}`, sql.Int, id))
+
+    const dateShiftH = Number(process.env.GESTIONALE_DATE_SHIFT_HOURS ?? "0") || 0
+    const dateExpr = (col: string) =>
+      dateShiftH
+        ? `CAST(DATEADD(hour, ${Math.trunc(dateShiftH)}, ${col}) AS DATE)`
+        : `CAST(${col} AS DATE)`
+
+    const rawTot = process.env.GESTIONALE_VIEW_COL_TOTALE?.trim()
+    const colTotale = rawTot && /^[A-Za-z_][A-Za-z0-9_]*$/.test(rawTot) ? rawTot : "Totale"
+    const blob = `UPPER(LTRIM(RTRIM(
+      COALESCE(R.[CategoriaAbbonamentoDescrizione], N'') + N' ' +
+      COALESCE(R.[AbbonamentoDescrizione], N'') + N' ' +
+      COALESCE(R.[MacroCategoriaAbbonamentoDescrizione], N'') + N' ' +
+      COALESCE(R.[CategoriaDescrizione], N'')
+    )))`
+    const kindWhere =
+      kind === "spa"
+        ? `(
+            ${blob} LIKE N'%PERCORSO SPA%'
+            OR ${blob} LIKE N'%SPA ADD-ON%'
+            OR ${blob} LIKE N'%PACCHETTI PERCORSO SPA%'
+            OR (${blob} LIKE N'%SPA%' AND ${blob} NOT LIKE N'%SPARTAN%' AND ${blob} NOT LIKE N'%GOLD%' AND ${blob} NOT LIKE N'%PREMIUM%')
+          )`
+        : `${blob} LIKE N'%REFORMER%'`
+    const consultantFilter =
+      ids.length > 0 ? ` AND R.[${viewCfg.colId}] IN (${ids.map((_, i) => `@id${i}`).join(", ")})` : ""
+
+    const r = await req.query(
+      `;WITH Righe AS (
+         SELECT
+           R.[${viewCfg.colJoin}] AS ID,
+           TRY_CONVERT(float, R.[${colTotale}]) AS TotaleEuro
+         FROM [${viewCfg.view}] R
+         WHERE ${dateExpr("R.[DataOperazione]")} >= CAST(@from AS DATE)
+           AND ${dateExpr("R.[DataOperazione]")} <= CAST(@to AS DATE)
+           ${consultantFilter}
+           AND ${kindWhere}
+           AND ${blob} NOT LIKE N'%DANZA%'
+           AND ${blob} NOT LIKE N'%TESSERAMENT%'
+       ),
+       PerIscrizione AS (
+         SELECT ID, MAX(TotaleEuro) AS TotaleEuro
+         FROM Righe
+         GROUP BY ID
+       )
+       SELECT COUNT(*) AS n, COALESCE(SUM(COALESCE(TotaleEuro, 0)), 0) AS euro
+       FROM PerIscrizione;`
+    )
+    const row = (r.recordset ?? [])[0] as Record<string, unknown> | undefined
+    return {
+      n: Number(row?.n ?? row?.N ?? 0) || 0,
+      euro: Math.round((Number(row?.euro ?? row?.Euro ?? 0) || 0) * 100) / 100,
+    }
+  } catch {
+    return empty
+  }
+}
+
 /** Consuntivo progressivo: vendite da inizio mese fino a giorno (incluso). Usare per "entrate mese" alla data di oggi. */
 export async function getVenditeProgressivoMese(
   anno: number,

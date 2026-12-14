@@ -4,6 +4,7 @@ import { getMockDashboardStats } from "../data/mock-gestionale.js"
 import { store as leadsStore } from "../store/leads.js"
 import { budgetStore } from "../store/budget.js"
 import * as budgetPerConsulente from "../store/budget-per-consulente.js"
+import * as budgetIncentivi from "../store/budget-incentivi.js"
 import { store as chiamateStore } from "../store/chiamate.js"
 import * as abbonamentiFollowUpStore from "../store/abbonamenti-follow-up.js"
 import { insertCrmRinnovo } from "../services/crm-rinnovo.js"
@@ -3505,6 +3506,37 @@ export async function getControlloAttivazionePhon(req: Request, res: Response) {
   }
 }
 
+function isReferralRowUtile(row: Record<string, unknown>): boolean {
+  const blob = `${row.ReferralAbbDescrizione ?? ""} ${row.ReferralMacro ?? ""} ${row.ReferralCategoria ?? ""}`.toUpperCase()
+  if (blob.includes("DANZA")) return false
+  if (blob.includes("INVITO") || blob.includes("SETTIMANA PROVA")) return false
+  const rawPid =
+    row.SocioPresentatoreIDUtente != null && String(row.SocioPresentatoreIDUtente).trim() !== ""
+      ? String(row.SocioPresentatoreIDUtente).trim()
+      : row.ReferralIDSocioPresentatore != null && String(row.ReferralIDSocioPresentatore).trim() !== ""
+        ? String(row.ReferralIDSocioPresentatore).trim()
+        : ""
+  return rawPid !== "" && rawPid !== "0"
+}
+
+async function countReferralMese(consulenteNome: string, fromIso: string, toIsoExclusive: string): Promise<number> {
+  if (!gestionaleSql.isGestionaleConfigured()) return 0
+  const idStr = await resolveConsultantId(consulenteNome)
+  if (!idStr?.trim()) return 0
+  const ids = gestionaleSql.parseConsultantIds(idStr)
+  const rows = await gestionaleSql.queryReferralPresentati(ids, fromIso, toIsoExclusive)
+  return rows.filter(isReferralRowUtile).length
+}
+
+function meseRangeIso(anno: number, mese: number): { fromIso: string; toInclusive: string; toExclusive: string } {
+  const fromIso = `${anno}-${String(mese).padStart(2, "0")}-01`
+  const next = mese === 12 ? { y: anno + 1, m: 1 } : { y: anno, m: mese + 1 }
+  const toExclusive = `${next.y}-${String(next.m).padStart(2, "0")}-01`
+  const lastDay = new Date(anno, mese, 0).getDate()
+  const toInclusive = `${anno}-${String(mese).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`
+  return { fromIso, toInclusive, toExclusive }
+}
+
 /** Budget: suddiviso per le 3 consulenti per mese; il totale mese = budget generale. */
 export async function getBudget(req: Request, res: Response) {
   try {
@@ -3517,6 +3549,7 @@ export async function getBudget(req: Request, res: Response) {
       perConsulente,
       consulenti: budgetPerConsulente.getConsulentiLabels(),
       storico: budgetPerConsulente.getStoricoAnno(anno),
+      incentivi: budgetIncentivi.getStoricoAnno(anno),
       anniDisponibili: budgetPerConsulente.getAnniDisponibili(),
     })
   } catch (e) {
@@ -3526,25 +3559,111 @@ export async function getBudget(req: Request, res: Response) {
 
 export async function setBudget(req: Request, res: Response) {
   try {
-    const body = req.body as { anno: number; mese: number; budget?: number; consulenteLabel?: string }
-    const { anno, mese, budget, consulenteLabel } = body
+    const body = req.body as {
+      anno: number
+      mese: number
+      budget?: number
+      consulenteLabel?: string
+      incentivi?: Partial<budgetIncentivi.IncentiviMese>
+    }
+    const { anno, mese, budget, consulenteLabel, incentivi } = body
     if (anno == null || mese == null) {
       return res.status(400).json({ message: "anno e mese sono obbligatori" })
+    }
+    let savedIncentivi = budgetIncentivi.get(anno, mese)
+    if (incentivi) {
+      savedIncentivi = budgetIncentivi.set(anno, mese, incentivi)
+      await bumpMetaVersion("budget")
     }
     if (consulenteLabel != null && consulenteLabel !== "") {
       if (typeof budget !== "number") return res.status(400).json({ message: "budget obbligatorio per consulente" })
       budgetPerConsulente.set(anno, mese, consulenteLabel, Math.round(budget))
       persistBudgetMeseSnapshot(anno, mese)
       await bumpMetaVersion("budget")
-      return res.json({ anno, mese, consulenteLabel, budget, totaleMese: budgetPerConsulente.getTotaleMese(anno, mese) })
+      return res.json({
+        anno,
+        mese,
+        consulenteLabel,
+        budget,
+        totaleMese: budgetPerConsulente.getTotaleMese(anno, mese),
+        incentivi: savedIncentivi,
+      })
     }
-    if (typeof budget !== "number") return res.status(400).json({ message: "budget obbligatorio" })
+    if (typeof budget !== "number") {
+      if (incentivi) return res.json({ anno, mese, incentivi: savedIncentivi, totaleMese: budgetPerConsulente.getTotaleMese(anno, mese) })
+      return res.status(400).json({ message: "budget obbligatorio" })
+    }
     budgetPerConsulente.getConsulentiLabels().forEach((label) => {
       budgetPerConsulente.set(anno, mese, label, Math.round(budget / 3))
     })
     persistBudgetMeseSnapshot(anno, mese)
     await bumpMetaVersion("budget")
-    res.json({ anno, mese, budget, totaleMese: budgetPerConsulente.getTotaleMese(anno, mese) })
+    res.json({ anno, mese, budget, totaleMese: budgetPerConsulente.getTotaleMese(anno, mese), incentivi: savedIncentivi })
+  } catch (e) {
+    res.status(500).json({ message: (e as Error).message })
+  }
+}
+
+function evalIncentivo(valore: number, target: budgetIncentivi.IncentivoTarget) {
+  const soglia = target.soglia
+  const raggiunto = soglia > 0 && valore + 1e-6 >= soglia
+  return {
+    valore: Math.round(valore * 100) / 100,
+    soglia,
+    premio: target.premio,
+    raggiunto,
+    premioMaturato: raggiunto ? target.premio : 0,
+  }
+}
+
+/** Avanzamento incentivi (referral / SPA / Reformer) rispetto alle soglie del mese. */
+export async function getBudgetIncentivi(req: Request, res: Response) {
+  try {
+    const u = getScopedUser(req)
+    if (u.role !== "admin" && u.role !== "operatore") {
+      return res.status(403).json({ message: "Permessi insufficienti" })
+    }
+    const now = new Date()
+    const yRaw = Number(req.query.anno ?? req.query.year)
+    const mRaw = Number(req.query.mese ?? req.query.month)
+    const anno = Number.isFinite(yRaw) && yRaw >= 2000 && yRaw <= 2100 ? Math.trunc(yRaw) : now.getFullYear()
+    const mese = Number.isFinite(mRaw) && mRaw >= 1 && mRaw <= 12 ? Math.trunc(mRaw) : now.getMonth() + 1
+    const targets = budgetIncentivi.get(anno, mese)
+    const { fromIso, toInclusive, toExclusive } = meseRangeIso(anno, mese)
+    let labels = [...budgetPerConsulente.getConsulentiLabels()]
+    const scoped = u.role === "operatore" ? getOperatoreConsulenteNome(req) : null
+    if (scoped) {
+      labels = labels.filter((l) => l === scoped)
+      if (labels.length === 0) labels = [scoped]
+    }
+    const perConsulente = await Promise.all(
+      labels.map(async (consulente) => {
+        const idUtente = await resolveConsultantId(consulente)
+        const [referralN, spa, reformer] = await Promise.all([
+          countReferralMese(consulente, fromIso, toExclusive),
+          gestionaleSql.getVenditeIncentivoLinea(fromIso, toInclusive, "spa", idUtente),
+          gestionaleSql.getVenditeIncentivoLinea(fromIso, toInclusive, "reformer", idUtente),
+        ])
+        const ref = evalIncentivo(referralN, targets.referral)
+        const spaRow = evalIncentivo(spa.euro, targets.spa)
+        const refRow = evalIncentivo(reformer.euro, targets.reformer)
+        return {
+          consulente,
+          referral: { ...ref, n: referralN },
+          spa: { ...spaRow, n: spa.n, euro: spa.euro },
+          reformer: { ...refRow, n: reformer.n, euro: reformer.euro },
+          premiTotale: ref.premioMaturato + spaRow.premioMaturato + refRow.premioMaturato,
+        }
+      })
+    )
+    res.json({
+      anno,
+      mese,
+      from: fromIso,
+      to: toInclusive,
+      targets,
+      perConsulente,
+    })
   } catch (e) {
     res.status(500).json({ message: (e as Error).message })
   }
