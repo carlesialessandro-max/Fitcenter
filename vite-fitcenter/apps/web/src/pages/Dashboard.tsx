@@ -727,7 +727,7 @@ export function Dashboard() {
                   <p className="mt-0.5 text-[11px] text-zinc-500">
                     Referral come da foglio: 10 → 100 €, da 10 a 15 → +5 € ciascuno, oltre 15 → +10 €. Budget raggiunto
                     100 €. Ore extra 10 €/ora oltre Carmen 40h / Serena e Ombretta 30h a settimana. SPA (percorso SPA +
-                    Premium nuovi/rinnovi), Reformer (pacchetti ingressi) e ESTIVO (piscina esterna/parco + Gold): pezzi
+                    Premium nuovi/rinnovi), Reformer (solo pacchetti Reformer) e ESTIVO (piscina esterna/parco + Gold): pezzi
                     venduti, non euro.
                   </p>
                 </div>
@@ -844,7 +844,7 @@ export function Dashboard() {
                       {key === "spa"
                         ? "SPA (percorso SPA + Premium nuovi/rinnovi)"
                         : key === "reformer"
-                          ? "Reformer (pacchetti ingressi)"
+                          ? "Reformer (solo pacchetti Reformer)"
                           : "ESTIVO (piscina esterna / parco + Gold)"}{" "}
                       — n. abbonamenti venduti
                     </p>

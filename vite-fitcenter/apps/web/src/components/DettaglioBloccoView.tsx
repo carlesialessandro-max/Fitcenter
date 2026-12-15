@@ -186,7 +186,7 @@ export function TabellaIncentivi({
       <p className="mt-1.5 text-[11px] text-zinc-500">
         Referral: 10 → 100 €, poi +5 € ciascuno fino a 15, +10 € oltre. Budget: 100 € se raggiungono il 100%. Ore extra:
         10 €/ora solo se in una settimana superano 40h (Carmen) o 30h (Serena e Ombretta). SPA = percorso SPA + Premium
-        nuovi/rinnovi; Reformer = pacchetti ingressi; ESTIVO = piscina esterna/parco + Gold. Stesso criterio della pagina
+        nuovi/rinnovi; Reformer = solo pacchetti Reformer; ESTIVO = piscina esterna/parco + Gold. Stesso criterio della pagina
         Attivi. Premio per pezzo venduto.
       </p>
     </div>

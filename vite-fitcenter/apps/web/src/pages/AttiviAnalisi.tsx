@@ -316,7 +316,7 @@ const LINEE_INCENTIVO: Array<{
   {
     kind: "reformer",
     label: "Reformer",
-    hint: "Pacchetti ingressi",
+    hint: "Solo pacchetti Reformer",
     valueClass: "text-cyan-300",
     ringClass: "ring-1 ring-cyan-800/70 border-cyan-900/50",
   },
@@ -560,7 +560,7 @@ export function AttiviAnalisi() {
                   <h2 className="text-lg font-semibold text-zinc-100">SPA · Reformer · ESTIVO</h2>
                   <p className="mt-1 text-xs text-zinc-500">
                     Stock alla data di riferimento, stesso criterio dei premi. SPA include Premium nuovi e rinnovi;
-                    ESTIVO include Gold; Reformer = pacchetti ingressi. Clicca una card per il dettaglio. Cerca un
+                    ESTIVO include Gold; Reformer = solo i pacchetti Reformer. Clicca una card per il dettaglio. Cerca un
                     abbonamento qualsiasi (categoria o piano).
                   </p>
                 </div>

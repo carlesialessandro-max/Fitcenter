@@ -5494,7 +5494,7 @@ export async function getVenditeBaseEuroPeriodo(
 /**
  * Vendite SPA / Reformer / ESTIVO (stesso criterio della pagina Attivi).
  * SPA = percorso SPA + PREMIUM nuovi/rinnovi; ESTIVO = piscina esterna/parco + GOLD;
- * Reformer = pacchetti ingressi. Una riga per iscrizione: count + somma Totale.
+ * Reformer = solo pacchetti Reformer. Una riga per iscrizione: count + somma Totale.
  */
 export async function getVenditeIncentivoLinea(
   from: string,

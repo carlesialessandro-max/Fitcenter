@@ -4,7 +4,7 @@
  *
  * - SPA: percorso SPA / add-on + PREMIUM (nuovi e rinnovi)
  * - ESTIVO: piscina esterna / parco / add-on ESTIVO + GOLD
- * - Reformer: pacchetti ingressi (e qualsiasi voce REFORMER)
+ * - Reformer: solo pacchetti Reformer (PILATES REFORMER), non tutti i pacchetti ingressi
  */
 
 export type IncentivoLineaKind = "spa" | "reformer" | "estivo"
@@ -26,7 +26,7 @@ export function matchesIncentivoLinea(blob: string, kind: IncentivoLineaKind): b
   const u = normalizeIncentivoBlob(blob)
   if (!u) return false
   if (kind === "reformer") {
-    return u.includes("REFORMER") || u.includes("PACCHETTI INGRESSI")
+    return u.includes("REFORMER")
   }
   if (kind === "spa") {
     if (u.includes("PERCORSO SPA") || u.includes("SPA ADD-ON") || u.includes("PACCHETTI PERCORSO SPA")) return true
@@ -50,7 +50,7 @@ export function sqlWhereIncentivoLinea(blobExpr: string, kind: IncentivoLineaKin
   const like = (p: string) => `${blobExpr} LIKE N'%${p}%'`
   const notLike = (p: string) => `${blobExpr} NOT LIKE N'%${p}%'`
   if (kind === "reformer") {
-    return `(${like("REFORMER")} OR ${like("PACCHETTI INGRESSI")})`
+    return like("REFORMER")
   }
   if (kind === "spa") {
     return `(
