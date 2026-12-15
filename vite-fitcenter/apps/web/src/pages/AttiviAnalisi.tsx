@@ -17,11 +17,13 @@ import {
 import { dataApi } from "@/api/data"
 import { AttiviInviaMessaggio } from "@/components/AttiviInviaMessaggio"
 import { AttiviInviiLog } from "@/components/AttiviInviiLog"
+import { CercaFiltroInput } from "@/components/CercaFiltroInput"
 import { useAuth } from "@/contexts/AuthContext"
 import type {
   AbbAttiviCategoriaDettaglioBucket,
   AbbAttiviFasciaRossiVerdiAgg,
   AbbAttiviFasciaSummary,
+  AbbAttiviLineaIncentivoKind,
   AbbAttiviSegmentoAnalisi,
 } from "@/types/gestionale"
 
@@ -253,6 +255,80 @@ function filterCategoriaDettaglio(segment: AbbAttiviSegmentoAnalisi): AbbAttiviC
   return filterDettaglioList(segment.byCategoriaDettaglio)
 }
 
+function foldCerca(s: string): string {
+  return s
+    .toUpperCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+function filterDettaglioByQuery(
+  rows: AbbAttiviCategoriaDettaglioBucket[] | undefined,
+  q: string,
+): AbbAttiviCategoriaDettaglioBucket[] {
+  const list = filterDettaglioList(rows)
+  const n = foldCerca(q)
+  if (!n) return list
+  const out: AbbAttiviCategoriaDettaglioBucket[] = []
+  for (const r of list) {
+    if (foldCerca(r.categoria).includes(n)) {
+      out.push(r)
+      continue
+    }
+    const subs = r.sottocategorie.filter((s) => foldCerca(s.sottocategoria).includes(n))
+    if (!subs.length) continue
+    const byFascia = emptyFascia()
+    for (const s of subs) {
+      byFascia.rossi += s.byFascia.rossi
+      byFascia.verdi += s.byFascia.verdi
+      byFascia.altro += s.byFascia.altro
+    }
+    out.push({
+      ...r,
+      totale: subs.reduce((sum, s) => sum + s.totale, 0),
+      sottocategorie: subs,
+      byFascia,
+    })
+  }
+  return out
+}
+
+function totaleDettaglio(rows: AbbAttiviCategoriaDettaglioBucket[]): number {
+  return rows.reduce((s, r) => s + r.totale, 0)
+}
+
+const LINEE_INCENTIVO: Array<{
+  kind: AbbAttiviLineaIncentivoKind
+  label: string
+  hint: string
+  valueClass: string
+  ringClass: string
+}> = [
+  {
+    kind: "spa",
+    label: "SPA",
+    hint: "Percorso SPA + Premium nuovi e rinnovi",
+    valueClass: "text-rose-300",
+    ringClass: "ring-1 ring-rose-800/70 border-rose-900/50",
+  },
+  {
+    kind: "reformer",
+    label: "Reformer",
+    hint: "Pacchetti ingressi",
+    valueClass: "text-cyan-300",
+    ringClass: "ring-1 ring-cyan-800/70 border-cyan-900/50",
+  },
+  {
+    kind: "estivo",
+    label: "ESTIVO",
+    hint: "Piscina esterna / parco + Gold",
+    valueClass: "text-amber-300",
+    ringClass: "ring-1 ring-amber-800/70 border-amber-900/50",
+  },
+]
+
 export function AttiviAnalisi() {
   const { role } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -263,6 +339,8 @@ export function AttiviAnalisi() {
   const anniConfrontoOpts = Array.from({ length: 5 }, (_, i) => asOfYear - 1 - i).filter((y) => y >= 2018)
   const [consulente, setConsulente] = useState("")
   const [confrontaAnno, setConfrontaAnno] = useState(asOfYear - 1)
+  const [lineaSel, setLineaSel] = useState<AbbAttiviLineaIncentivoKind | null>(null)
+  const [cercaAbb, setCercaAbb] = useState("")
   const confrontoEff = anniConfrontoOpts.includes(confrontaAnno) ? confrontaAnno : asOfYear - 1
 
   const { data: budgetData } = useQuery({
@@ -330,12 +408,20 @@ export function AttiviAnalisi() {
     const p = (n / tot) * 100
     return Math.abs(p - Math.round(p)) < 0.05 ? String(Math.round(p)) : p.toFixed(1)
   }
-  const adultiTotByCategoria = data
-    ? filterCategoriaDettaglio(data.adulti).reduce((s, r) => s + r.totale, 0)
-    : 0
-  const bambiniTotByCategoria = data
-    ? filterCategoriaDettaglio(data.bambini).reduce((s, r) => s + r.totale, 0)
-    : 0
+  const adultiRowsFiltrati = data ? filterDettaglioByQuery(filterCategoriaDettaglio(data.adulti), cercaAbb) : []
+  const bambiniRowsFiltrati = data ? filterDettaglioByQuery(filterCategoriaDettaglio(data.bambini), cercaAbb) : []
+  const adultiPrevFiltrati = filterDettaglioByQuery(filterDettaglioList(data?.confronto?.adultiDettaglio), cercaAbb)
+  const bambiniPrevFiltrati = filterDettaglioByQuery(filterDettaglioList(data?.confronto?.bambiniDettaglio), cercaAbb)
+  const adultiTotByCategoria = totaleDettaglio(adultiRowsFiltrati)
+  const bambiniTotByCategoria = totaleDettaglio(bambiniRowsFiltrati)
+  const cercaRows = data ? filterDettaglioByQuery(data.tuttiDettaglio, cercaAbb) : []
+  const cercaPrevRows = filterDettaglioByQuery(data?.tuttiDettaglioPrev, cercaAbb)
+  const cercaN = totaleDettaglio(cercaRows)
+  const cercaNPrev = totaleDettaglio(cercaPrevRows)
+  const lineaAttiva = lineaSel && data?.lineeIncentivo ? data.lineeIncentivo[lineaSel] : null
+  const lineaRows = lineaAttiva ? filterDettaglioByQuery(lineaAttiva.dettaglio, cercaAbb) : []
+  const lineaPrevRows = lineaAttiva ? filterDettaglioByQuery(lineaAttiva.dettaglioPrev, cercaAbb) : []
+  const lineaMeta = LINEE_INCENTIVO.find((l) => l.kind === lineaSel)
 
   const prev = data?.confronto
   const dTot = data && prev ? fmtDelta(data.totaleAttivi, prev.totaleAttivi) : null
@@ -466,6 +552,101 @@ export function AttiviAnalisi() {
               ) : null}
             </div>
           </div>
+
+          {data.lineeIncentivo ? (
+            <section className="mt-4 rounded-xl border border-zinc-800 bg-zinc-900/40 p-4">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-semibold text-zinc-100">SPA · Reformer · ESTIVO</h2>
+                  <p className="mt-1 text-xs text-zinc-500">
+                    Stock alla data di riferimento, stesso criterio dei premi. SPA include Premium nuovi e rinnovi;
+                    ESTIVO include Gold; Reformer = pacchetti ingressi. Clicca una card per il dettaglio. Cerca un
+                    abbonamento qualsiasi (categoria o piano).
+                  </p>
+                </div>
+                <label className="flex min-w-[16rem] flex-1 flex-col gap-1 text-xs text-zinc-400 sm:max-w-sm">
+                  Cerca abbonamento
+                  <CercaFiltroInput
+                    value={cercaAbb}
+                    onChange={setCercaAbb}
+                    placeholder="es. OPEN, Premium, Gold, Reformer…"
+                    className="rounded border border-zinc-600 bg-zinc-800 px-2 py-1.5 text-sm text-zinc-100"
+                  />
+                </label>
+              </div>
+              <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                {LINEE_INCENTIVO.map((l) => {
+                  const row = data.lineeIncentivo?.[l.kind]
+                  const n = row?.n ?? 0
+                  const nPrev = row?.nPrev ?? 0
+                  const d = fmtDelta(n, nPrev)
+                  const selected = lineaSel === l.kind
+                  return (
+                    <button
+                      key={l.kind}
+                      type="button"
+                      onClick={() => setLineaSel((cur) => (cur === l.kind ? null : l.kind))}
+                      className={`rounded-xl border bg-zinc-950/40 p-4 text-left transition ${
+                        selected ? l.ringClass : "border-zinc-800 hover:border-zinc-600"
+                      }`}
+                    >
+                      <p className="text-sm text-zinc-400">{l.label}</p>
+                      <p className={`mt-1 text-3xl font-semibold tabular-nums ${l.valueClass}`}>{n}</p>
+                      <p className="mt-1 text-xs text-zinc-500">{l.hint}</p>
+                      {prev ? (
+                        <p className={`mt-2 text-xs tabular-nums ${d.cls}`}>
+                          {vsLabel}: {nPrev} · {d.abs} ({d.pct})
+                        </p>
+                      ) : null}
+                    </button>
+                  )
+                })}
+              </div>
+              {cercaAbb.trim() ? (
+                <div className="mt-4 rounded-lg border border-zinc-800 bg-zinc-950/50 p-3">
+                  <p className="text-sm text-zinc-200">
+                    <span className="font-semibold tabular-nums text-amber-300">{cercaN}</span> abbonamenti
+                    corrispondenti a «{cercaAbb.trim()}»
+                    {prev ? (
+                      <span className="ml-2 text-xs text-zinc-500">
+                        {vsLabel}: {cercaNPrev} · {fmtDelta(cercaN, cercaNPrev).abs} ({fmtDelta(cercaN, cercaNPrev).pct})
+                      </span>
+                    ) : null}
+                  </p>
+                  {cercaRows.length > 0 ? (
+                    <CategoriaDettaglioTable
+                      rows={cercaRows}
+                      prevRows={cercaPrevRows}
+                      yearCurr={yearCurr}
+                      yearPrev={yearPrev}
+                      totaleFooter={cercaN}
+                      totaleFooterLabel={`Cerca «${cercaAbb.trim()}»`}
+                      totaleFooterClass="text-amber-300"
+                    />
+                  ) : (
+                    <p className="mt-2 text-xs text-zinc-500">Nessuna categoria o piano coincide con la ricerca.</p>
+                  )}
+                </div>
+              ) : null}
+              {lineaAttiva && lineaMeta ? (
+                <div className="mt-4">
+                  <p className="text-sm font-medium text-zinc-200">
+                    Dettaglio {lineaMeta.label}
+                    <span className="ml-2 text-xs font-normal text-zinc-500">{lineaMeta.hint}</span>
+                  </p>
+                  <CategoriaDettaglioTable
+                    rows={lineaRows}
+                    prevRows={lineaPrevRows}
+                    yearCurr={yearCurr}
+                    yearPrev={yearPrev}
+                    totaleFooter={totaleDettaglio(lineaRows)}
+                    totaleFooterLabel={`Totale ${lineaMeta.label}`}
+                    totaleFooterClass={lineaMeta.valueClass}
+                  />
+                </div>
+              ) : null}
+            </section>
+          ) : null}
 
           <div className="mt-4 overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-900/40">
             <table className="w-full min-w-[520px] text-left text-sm">
@@ -701,8 +882,8 @@ export function AttiviAnalisi() {
               </p>
               {data.adulti.byFasciaRossiVerdi && <FasciaSummaryChips summary={data.adulti.byFasciaRossiVerdi} />}
               <CategoriaDettaglioTable
-                rows={filterCategoriaDettaglio(data.adulti)}
-                prevRows={filterDettaglioList(data.confronto?.adultiDettaglio)}
+                rows={adultiRowsFiltrati}
+                prevRows={adultiPrevFiltrati}
                 yearCurr={yearCurr}
                 yearPrev={yearPrev}
                 totaleFooter={adultiTotByCategoria}
@@ -718,8 +899,8 @@ export function AttiviAnalisi() {
               </p>
               {data.bambini.byFasciaRossiVerdi && <FasciaSummaryChips summary={data.bambini.byFasciaRossiVerdi} />}
               <CategoriaDettaglioTable
-                rows={filterCategoriaDettaglio(data.bambini)}
-                prevRows={filterDettaglioList(data.confronto?.bambiniDettaglio)}
+                rows={bambiniRowsFiltrati}
+                prevRows={bambiniPrevFiltrati}
                 yearCurr={yearCurr}
                 yearPrev={yearPrev}
                 totaleFooter={bambiniTotByCategoria}

@@ -9,7 +9,7 @@ export type ReferralRegola = {
   extra2Euro: number
 }
 
-/** SPA / Reformer / ESTIVO: conteggio abbonamenti, premio per vendita per spingere a venderli. */
+/** SPA (percorso SPA + Premium) / Reformer (pacchetti ingressi) / ESTIVO (piscina esterna + Gold): conteggio, premio per vendita. */
 export type VenditaCountRegola = {
   /** Euro per ogni abbonamento venduto (anche il primo). */
   premioOgni: number

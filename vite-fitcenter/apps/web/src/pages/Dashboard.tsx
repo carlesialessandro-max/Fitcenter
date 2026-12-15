@@ -726,8 +726,9 @@ export function Dashboard() {
                   <h4 className="text-sm font-medium text-zinc-200">Regole incentivo (stesse per tutte)</h4>
                   <p className="mt-0.5 text-[11px] text-zinc-500">
                     Referral come da foglio: 10 → 100 €, da 10 a 15 → +5 € ciascuno, oltre 15 → +10 €. Budget raggiunto
-                    100 €. Ore extra 10 €/ora oltre Carmen 40h / Serena e Ombretta 30h a settimana. SPA, Reformer e
-                    ESTIVO (piscina esterna / parco acquatico): pezzi venduti, non euro.
+                    100 €. Ore extra 10 €/ora oltre Carmen 40h / Serena e Ombretta 30h a settimana. SPA (percorso SPA +
+                    Premium nuovi/rinnovi), Reformer (pacchetti ingressi) e ESTIVO (piscina esterna/parco + Gold): pezzi
+                    venduti, non euro.
                   </p>
                 </div>
                 <div className="grid gap-2 text-xs text-zinc-300 sm:grid-cols-2">
@@ -841,15 +842,15 @@ export function Dashboard() {
                   <div key={key} className="border-t border-zinc-800/80 pt-3">
                     <p className="text-xs font-medium text-zinc-200">
                       {key === "spa"
-                        ? "SPA"
+                        ? "SPA (percorso SPA + Premium nuovi/rinnovi)"
                         : key === "reformer"
-                          ? "Reformer"
-                          : "ESTIVO (piscina esterna / parco acquatico)"}{" "}
+                          ? "Reformer (pacchetti ingressi)"
+                          : "ESTIVO (piscina esterna / parco + Gold)"}{" "}
                       — n. abbonamenti venduti
                     </p>
                     <p className="text-[11px] text-zinc-500">
-                      Ogni pezzo venduto paga (incentivo a venderli). Bonus extra se raggiungono una soglia, e ancora di
-                      più per ciascuno oltre.
+                      Stesso conteggio della pagina Attivi. Ogni pezzo venduto paga. Bonus extra se raggiungono una
+                      soglia, e ancora di più per ciascuno oltre.
                     </p>
                     <div className="mt-2 grid gap-2 text-xs text-zinc-300 sm:grid-cols-2">
                       <label className="grid gap-1">

@@ -91,6 +91,15 @@ export interface AbbAttiviSegmentoAnalisi {
   byFasciaRossiVerdi: AbbAttiviFasciaSummary
 }
 
+export type AbbAttiviLineaIncentivoKind = "spa" | "reformer" | "estivo"
+
+export interface AbbAttiviLineaIncentivo {
+  n: number
+  nPrev: number
+  dettaglio: AbbAttiviCategoriaDettaglioBucket[]
+  dettaglioPrev: AbbAttiviCategoriaDettaglioBucket[]
+}
+
 /** Risposta GET /data/abbonamenti-attivi-analisi (admin) */
 export interface AbbAttiviAnalisiResponse {
   asOf: string
@@ -114,6 +123,15 @@ export interface AbbAttiviAnalisiResponse {
     adultiDettaglio?: AbbAttiviCategoriaDettaglioBucket[]
     bambiniDettaglio?: AbbAttiviCategoriaDettaglioBucket[]
   }
+  /** Stock attivi SPA / Reformer / ESTIVO (stesso criterio dei premi). */
+  lineeIncentivo?: {
+    spa: AbbAttiviLineaIncentivo
+    reformer: AbbAttiviLineaIncentivo
+    estivo: AbbAttiviLineaIncentivo
+  }
+  /** Tutti gli attivi KPI (anche SPA/estivo fuori dal listino adulti), per ricerca libera. */
+  tuttiDettaglio?: AbbAttiviCategoriaDettaglioBucket[]
+  tuttiDettaglioPrev?: AbbAttiviCategoriaDettaglioBucket[]
   notaClassificazione: string
 }
 

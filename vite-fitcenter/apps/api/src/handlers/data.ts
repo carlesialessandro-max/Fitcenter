@@ -45,6 +45,7 @@ import { mailBlacklistStore } from "../store/mail-blacklist.js"
 import { campagneMailBody, firstHttpUrl } from "../lib/mail-campagne.js"
 import { markRinnovato } from "../lib/mark-rinnovato.js"
 import { inferSessoDaNome } from "../services/lp-istruttore-sesso.js"
+import { matchesIncentivoLinea, type IncentivoLineaKind } from "../lib/incentivi-linee.js"
 
 export { markRinnovato }
 
@@ -1501,6 +1502,21 @@ export async function getAbbonamentiAttiviAnalisi(req: Request, res: Response) {
     const prevAsOf = shiftAsOfYear(key, confrontaAnno)
     const prev = splitAttivi(prevAsOf.date)
 
+    const attiviKpi = filterAbbonamentiAttiviForKpi(list, date)
+    const attiviKpiPrev = filterAbbonamentiAttiviForKpi(list, prevAsOf.date)
+    const filterLinea = (rows: Abbonamento[], kind: IncentivoLineaKind) =>
+      rows.filter((a) => matchesIncentivoLinea(attiviAbbBlob(a), kind))
+    const lineaPayload = (kind: IncentivoLineaKind) => {
+      const rows = filterLinea(attiviKpi, kind)
+      const rowsPrev = filterLinea(attiviKpiPrev, kind)
+      return {
+        n: rows.length,
+        nPrev: rowsPrev.length,
+        dettaglio: byCategoriaDettaglio(rows, categoriaLabel),
+        dettaglioPrev: byCategoriaDettaglio(rowsPrev, categoriaLabel),
+      }
+    }
+
     res.json({
       asOf: key,
       consulente: consulenteQ || null,
@@ -1533,6 +1549,13 @@ export async function getAbbonamentiAttiviAnalisi(req: Request, res: Response) {
         adultiDettaglio: byCategoriaDettaglio(prev.adulti, categoriaLabel),
         bambiniDettaglio: byCategoriaDettaglio(prev.bambini, categoriaLabel),
       },
+      lineeIncentivo: {
+        spa: lineaPayload("spa"),
+        reformer: lineaPayload("reformer"),
+        estivo: lineaPayload("estivo"),
+      },
+      tuttiDettaglio: byCategoriaDettaglio(attiviKpi, categoriaLabel),
+      tuttiDettaglioPrev: byCategoriaDettaglio(attiviKpiPrev, categoriaLabel),
       notaClassificazione,
     })
   } catch (e) {
@@ -3658,7 +3681,7 @@ function oreExtraVsSettimanali(
   }
 }
 
-/** Avanzamento incentivi del mese: referral a scaglioni, budget, ore extra, SPA/Reformer/ESTIVO a pezzi. */
+/** Avanzamento incentivi del mese: referral a scaglioni, budget, ore extra, SPA/Reformer/ESTIVO a pezzi (stesso criterio Attivi). */
 export async function getBudgetIncentivi(req: Request, res: Response) {
   try {
     const u = getScopedUser(req)

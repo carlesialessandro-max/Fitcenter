@@ -21,6 +21,9 @@
  */
 
 import sql from "mssql"
+import { sqlWhereIncentivoLinea, type IncentivoLineaKind } from "../lib/incentivi-linee.js"
+
+export type { IncentivoLineaKind }
 
 let pool: sql.ConnectionPool | null = null
 let poolWrite: sql.ConnectionPool | null = null
@@ -5488,11 +5491,10 @@ export async function getVenditeBaseEuroPeriodo(
   }
 }
 
-export type IncentivoLineaKind = "spa" | "reformer" | "estivo"
-
 /**
- * Vendite dedicate SPA, Reformer o ESTIVO (piscina esterna / parco acquatico).
- * Una riga per iscrizione: count + somma Totale.
+ * Vendite SPA / Reformer / ESTIVO (stesso criterio della pagina Attivi).
+ * SPA = percorso SPA + PREMIUM nuovi/rinnovi; ESTIVO = piscina esterna/parco + GOLD;
+ * Reformer = pacchetti ingressi. Una riga per iscrizione: count + somma Totale.
  */
 export async function getVenditeIncentivoLinea(
   from: string,
@@ -5523,27 +5525,7 @@ export async function getVenditeIncentivoLinea(
       COALESCE(R.[MacroCategoriaAbbonamentoDescrizione], N'') + N' ' +
       COALESCE(R.[CategoriaDescrizione], N'')
     )))`
-    const kindWhere =
-      kind === "spa"
-        ? `(
-            ${blob} LIKE N'%PERCORSO SPA%'
-            OR ${blob} LIKE N'%SPA ADD-ON%'
-            OR ${blob} LIKE N'%PACCHETTI PERCORSO SPA%'
-            OR (${blob} LIKE N'%SPA%' AND ${blob} NOT LIKE N'%SPARTAN%' AND ${blob} NOT LIKE N'%GOLD%' AND ${blob} NOT LIKE N'%PREMIUM%')
-          )`
-        : kind === "estivo"
-          ? `(
-            ${blob} LIKE N'%ESTIVO ADD-ON%'
-            OR ${blob} LIKE N'%PISCINA ESTERNA%'
-            OR ${blob} LIKE N'%PISCINA ESTIVA%'
-            OR ${blob} LIKE N'%PARCO ACQU%'
-            OR (
-              (${blob} LIKE N'%ESTIVO%' OR ${blob} LIKE N'%ESTIVA%')
-              AND ${blob} NOT LIKE N'%GOLD%'
-              AND ${blob} NOT LIKE N'%PREMIUM%'
-            )
-          )`
-          : `${blob} LIKE N'%REFORMER%'`
+    const kindWhere = sqlWhereIncentivoLinea(blob, kind)
     const consultantFilter =
       ids.length > 0 ? ` AND R.[${viewCfg.colId}] IN (${ids.map((_, i) => `@id${i}`).join(", ")})` : ""
 
