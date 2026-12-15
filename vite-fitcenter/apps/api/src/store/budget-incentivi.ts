@@ -27,6 +27,8 @@ export type IncentiviMese = {
   estivo: VenditaCountRegola
   raggiungimentoBudgetEuro: number
   oreExtraEuroOra: number
+  /** Se true, soglie/extra (referral, SPA, Reformer, ESTIVO) solo a budget 100%. */
+  bonusSoloSeBudget: boolean
 }
 
 export const DEFAULT_INCENTIVI: IncentiviMese = {
@@ -36,6 +38,7 @@ export const DEFAULT_INCENTIVI: IncentiviMese = {
   estivo: { premioOgni: 0, soglia: 0, premioSoglia: 0, extraOltre: 0 },
   raggiungimentoBudgetEuro: 100,
   oreExtraEuroOra: 10,
+  bonusSoloSeBudget: true,
 }
 
 /** Orario settimanale da contratto: extra = ore oltre queste, a 10 €/ora. */
@@ -83,6 +86,7 @@ function cloneDefaults(): IncentiviMese {
     estivo: { ...d.estivo },
     raggiungimentoBudgetEuro: d.raggiungimentoBudgetEuro,
     oreExtraEuroOra: d.oreExtraEuroOra,
+    bonusSoloSeBudget: d.bonusSoloSeBudget,
   }
 }
 
@@ -119,6 +123,7 @@ function normMese(raw: unknown): IncentiviMese {
     estivo: normVendita(o.estivo),
     raggiungimentoBudgetEuro: posInt(o.raggiungimentoBudgetEuro, DEFAULT_INCENTIVI.raggiungimentoBudgetEuro),
     oreExtraEuroOra: posNum(o.oreExtraEuroOra, DEFAULT_INCENTIVI.oreExtraEuroOra),
+    bonusSoloSeBudget: o.bonusSoloSeBudget !== false,
   }
 }
 
@@ -171,30 +176,50 @@ export function empty(): IncentiviMese {
   return cloneDefaults()
 }
 
+function round2(n: number) {
+  return Math.round(n * 100) / 100
+}
+
 export type ReferralEval = {
   n: number
   soglia: number
   raggiunto: boolean
   extra1N: number
   extra2N: number
+  premioBase: number
+  premioBonus: number
+  premioPieno: number
   premioMaturato: number
 }
 
 export function evalReferral(n: number, r: ReferralRegola): ReferralEval {
   const count = Math.max(0, Math.round(n))
   if (r.soglia <= 0 || count < r.soglia) {
-    return { n: count, soglia: r.soglia, raggiunto: false, extra1N: 0, extra2N: 0, premioMaturato: 0 }
+    return {
+      n: count,
+      soglia: r.soglia,
+      raggiunto: false,
+      extra1N: 0,
+      extra2N: 0,
+      premioBase: 0,
+      premioBonus: 0,
+      premioPieno: 0,
+      premioMaturato: 0,
+    }
   }
   const extra1N = Math.max(0, Math.min(count, r.extraFinoA) - r.soglia)
   const extra2N = Math.max(0, count - r.extraFinoA)
-  const premio = r.premio + extra1N * r.extra1Euro + extra2N * r.extra2Euro
+  const premioPieno = round2(r.premio + extra1N * r.extra1Euro + extra2N * r.extra2Euro)
   return {
     n: count,
     soglia: r.soglia,
     raggiunto: true,
     extra1N,
     extra2N,
-    premioMaturato: Math.round(premio * 100) / 100,
+    premioBase: 0,
+    premioBonus: premioPieno,
+    premioPieno,
+    premioMaturato: premioPieno,
   }
 }
 
@@ -202,30 +227,44 @@ export type VenditaCountEval = {
   n: number
   soglia: number
   raggiunto: boolean
+  premioBase: number
+  premioBonus: number
+  premioPieno: number
   premioMaturato: number
 }
 
 export function evalVenditaCount(n: number, v: VenditaCountRegola): VenditaCountEval {
   const count = Math.max(0, Math.round(n))
-  const base = count * v.premioOgni
+  const premioBase = round2(count * v.premioOgni)
   const hit = v.soglia > 0 && count >= v.soglia
   const extraN = v.soglia > 0 ? Math.max(0, count - v.soglia) : 0
-  const premio = base + (hit ? v.premioSoglia : 0) + extraN * v.extraOltre
+  const premioBonus = round2((hit ? v.premioSoglia : 0) + extraN * v.extraOltre)
+  const premioPieno = round2(premioBase + premioBonus)
   return {
     n: count,
     soglia: v.soglia,
     raggiunto: hit || (v.premioOgni > 0 && count > 0),
-    premioMaturato: Math.round(premio * 100) / 100,
+    premioBase,
+    premioBonus,
+    premioPieno,
+    premioMaturato: premioPieno,
   }
 }
 
+export function gatePremioLinea<T extends { premioBase: number; premioPieno: number }>(
+  ev: T,
+  unlocked: boolean,
+): T & { premioMaturato: number } {
+  return { ...ev, premioMaturato: unlocked ? ev.premioPieno : ev.premioBase }
+}
+
 export function evalRaggiungimentoBudget(consuntivo: number, budget: number, premio: number) {
-  const raggiunto = budget > 0 && consuntivo + 0.005 >= budget && premio > 0
+  const raggiunto = budget > 0 && consuntivo + 0.005 >= budget
   return {
-    consuntivo: Math.round(consuntivo * 100) / 100,
-    budget: Math.round(budget * 100) / 100,
+    consuntivo: round2(consuntivo),
+    budget: round2(budget),
     raggiunto,
-    premioMaturato: raggiunto ? premio : 0,
+    premioMaturato: raggiunto && premio > 0 ? premio : 0,
   }
 }
 

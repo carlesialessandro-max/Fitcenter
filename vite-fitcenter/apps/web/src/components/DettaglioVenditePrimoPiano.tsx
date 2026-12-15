@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { dataApi } from "@/api/data"
-import { TabellaIncentivi } from "@/components/DettaglioBloccoView"
+import { SchedaIncentiviConsulente, TabellaIncentivi } from "@/components/DettaglioBloccoView"
 import type { DettaglioMeseResponse } from "@/types/gestionale"
 import { useAuth } from "@/contexts/AuthContext"
 
@@ -220,7 +220,16 @@ export function DettaglioVenditePrimoPiano({
         />
       </div>
       {incentiviProgress ? (
-        <TabellaIncentivi data={incentiviProgress} titolo="I tuoi incentivi (referral, budget, ore extra, SPA, Reformer, ESTIVO)" />
+        <div className="space-y-3">
+          {incentiviProgress.perConsulente.map((row) => (
+            <SchedaIncentiviConsulente
+              key={row.consulente}
+              row={row}
+              gating={incentiviProgress.targets.bonusSoloSeBudget !== false}
+            />
+          ))}
+          <TabellaIncentivi data={incentiviProgress} titolo="Dettaglio incentivi (referral, budget, ore extra, SPA, Reformer, ESTIVO)" />
+        </div>
       ) : null}
     </section>
   )

@@ -3718,14 +3718,27 @@ export async function getBudgetIncentivi(req: Request, res: Response) {
             ? gestionaleSql.getVenditeProgressivoMese(anno, mese, lastDay, idUtente)
             : Promise.resolve(0),
         ])
-        const referral = budgetIncentivi.evalReferral(referralN, targets.referral)
-        const spaRow = budgetIncentivi.evalVenditaCount(spa.n, targets.spa)
-        const reformerRow = budgetIncentivi.evalVenditaCount(reformer.n, targets.reformer)
-        const estivoRow = budgetIncentivi.evalVenditaCount(estivo.n, targets.estivo)
         const budgetHit = budgetIncentivi.evalRaggiungimentoBudget(
           consuntivo,
           budgetMese,
           targets.raggiungimentoBudgetEuro
+        )
+        const lineeSbloccate = !targets.bonusSoloSeBudget || budgetHit.raggiunto
+        const referral = budgetIncentivi.gatePremioLinea(
+          budgetIncentivi.evalReferral(referralN, targets.referral),
+          lineeSbloccate
+        )
+        const spaRow = budgetIncentivi.gatePremioLinea(
+          budgetIncentivi.evalVenditaCount(spa.n, targets.spa),
+          lineeSbloccate
+        )
+        const reformerRow = budgetIncentivi.gatePremioLinea(
+          budgetIncentivi.evalVenditaCount(reformer.n, targets.reformer),
+          lineeSbloccate
+        )
+        const estivoRow = budgetIncentivi.gatePremioLinea(
+          budgetIncentivi.evalVenditaCount(estivo.n, targets.estivo),
+          lineeSbloccate
         )
         const oreSettimanali = budgetIncentivi.oreSettimanaliDi(consulente)
         const oreCalc = oreExtraVsSettimanali(oreRows, oreSettimanali, fromIso, toInclusive)
@@ -3734,6 +3747,19 @@ export async function getBudgetIncentivi(req: Request, res: Response) {
           oreSettimanali,
           euroOra: targets.oreExtraEuroOra,
         })
+        const maturatoGarantito = Math.round(
+          (spaRow.premioBase + reformerRow.premioBase + estivoRow.premioBase + ore.premioMaturato) * 100
+        ) / 100
+        const premioBudgetPieno = budgetMese > 0 ? targets.raggiungimentoBudgetEuro : 0
+        const bonusPotenziali =
+          Math.round(
+            (referral.premioPieno +
+              spaRow.premioBonus +
+              reformerRow.premioBonus +
+              estivoRow.premioBonus +
+              premioBudgetPieno) *
+              100
+          ) / 100
         const premiTotale =
           referral.premioMaturato +
           spaRow.premioMaturato +
@@ -3749,6 +3775,9 @@ export async function getBudgetIncentivi(req: Request, res: Response) {
           estivo: estivoRow,
           budget: budgetHit,
           oreExtra: ore,
+          maturatoGarantito,
+          bonusPotenziali,
+          bonusSbloccato: lineeSbloccate,
           premiTotale: Math.round(premiTotale * 100) / 100,
         }
       })

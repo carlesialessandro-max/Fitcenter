@@ -30,6 +30,7 @@ function emptyIncentivi(): BudgetIncentiviMese {
     estivo: { premioOgni: 0, soglia: 0, premioSoglia: 0, extraOltre: 0 },
     raggiungimentoBudgetEuro: 100,
     oreExtraEuroOra: 10,
+    bonusSoloSeBudget: true,
   }
 }
 
@@ -141,6 +142,7 @@ export function Dashboard() {
             spa: { ...emptyIncentivi().spa, ...inc.spa },
             reformer: { ...emptyIncentivi().reformer, ...inc.reformer },
             estivo: { ...emptyIncentivi().estivo, ...inc.estivo },
+            bonusSoloSeBudget: inc.bonusSoloSeBudget !== false,
           }
         : emptyIncentivi()
     )
@@ -730,6 +732,23 @@ export function Dashboard() {
                     Premium nuovi/rinnovi), Reformer (solo pacchetti Reformer) e ESTIVO (piscina esterna/parco + Gold): pezzi
                     venduti, non euro.
                   </p>
+                  <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-md border border-violet-800/60 bg-violet-950/40 px-2.5 py-2 text-xs text-zinc-200">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={budgetIncentivi.bonusSoloSeBudget !== false}
+                      onChange={(e) =>
+                        setBudgetIncentivi((p) => ({ ...p, bonusSoloSeBudget: e.target.checked }))
+                      }
+                    />
+                    <span>
+                      Sblocca bonus soglia ed extra (Referral, SPA, Reformer, Estivo) solo al raggiungimento del budget
+                      <span className="mt-0.5 block text-[11px] font-normal text-zinc-500">
+                        Senza 100% restano i gettoni base (pezzi × €) e le ore extra. Scaglioni referral, bonus soglia e
+                        extra oltre soglia si sbloccano al budget.
+                      </span>
+                    </span>
+                  </label>
                 </div>
                 <div className="grid gap-2 text-xs text-zinc-300 sm:grid-cols-2">
                   <label className="grid gap-1">
