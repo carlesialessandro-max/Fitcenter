@@ -2360,11 +2360,12 @@ export async function queryAbbonamentiCatalogoProdotti(asOfKey: string): Promise
          LTRIM(RTRIM(COALESCE(a.[AbbonamentoDescrizione], N''))) AS piano
        FROM [${tblA}] a
        WHERE a.[DataFine] < CAST(@asOf AS DATE)
+         AND a.[DataFine] >= DATEADD(year, -1, CAST(@asOf AS DATE))
          AND UPPER(LTRIM(RTRIM(COALESCE(a.[MacroCategoriaAbbonamentoDescrizione], N'')))) NOT LIKE N'%STAFF%'
          AND UPPER(LTRIM(RTRIM(COALESCE(a.[CategoriaAbbonamentoDescrizione], N'')))) NOT LIKE N'%STAFF%'
          AND UPPER(LTRIM(RTRIM(COALESCE(a.[AbbonamentoDescrizione], N'')))) NOT LIKE N'%STAFF%'
-         AND UPPER(LTRIM(RTRIM(COALESCE(a.[MacroCategoriaAbbonamentoDescrizione], N'')))) NOT LIKE N'%DANZA%'
          AND UPPER(LTRIM(RTRIM(COALESCE(a.[CategoriaAbbonamentoDescrizione], N'')))) NOT LIKE N'%DANZA%'
+         AND UPPER(LTRIM(RTRIM(COALESCE(a.[MacroCategoriaAbbonamentoDescrizione], N'')))) NOT LIKE N'%DANZA%'
          AND UPPER(LTRIM(RTRIM(COALESCE(a.[AbbonamentoDescrizione], N'')))) NOT LIKE N'%DANZA%'`
     )
     const out: CatalogoProdottoAbb[] = []
@@ -2394,9 +2395,9 @@ export type QueryScadutiExOpts = {
 }
 
 /**
- * Ex / scaduti in SQL (ricerca 6 − 7): DataFine prima di asOf, e il cliente non ha
- * un abbonamento ancora valido (esclusi tesseramenti/VARIE). Filtri prodotto in query
- * così non si scaricano i 50k nominativi.
+ * Ex / scaduti in SQL (ricerca 6 − 7): DataFine prima di asOf (max 12 mesi),
+ * e il cliente non ha un abbonamento ancora valido (esclusi tesseramenti/VARIE).
+ * Il venditore in anagrafica (IDVenditoreAbbonamento) è la consulente.
  */
 export async function queryAbbonamentiScadutiEx(
   asOfKey: string,
@@ -2418,7 +2419,7 @@ export async function queryAbbonamentiScadutiEx(
 
   let extra = `
     AND a.[DataFine] < CAST(@asOf AS DATE)
-    AND a.[DataFine] >= DATEADD(year, -8, CAST(@asOf AS DATE))
+    AND a.[DataFine] >= DATEADD(year, -1, CAST(@asOf AS DATE))
     AND NOT EXISTS (
       SELECT 1
       FROM [${tblA}] v
@@ -2447,7 +2448,9 @@ export async function queryAbbonamentiScadutiEx(
       req = req.input(`vid${i}`, sql.Int, id)
     })
     const inList = vendorIds.map((_, i) => `@vid${i}`).join(", ")
-    extra += ` AND a.[IDVenditore] IN (${inList})`
+    const viewCfg = getViewVenditeGestionale()
+    const colVenditore = String(viewCfg.colId || "IDVenditoreAbbonamento").replace(/[^\w]/g, "") || "IDVenditoreAbbonamento"
+    extra += ` AND a.[${colVenditore}] IN (${inList})`
   }
   if (qSafe) {
     req = req.input("q", sql.NVarChar(80), `%${qSafe}%`)
@@ -2488,7 +2491,8 @@ export async function queryAbbonamentiScadutiEx(
        FROM [${tblA}] a
        LEFT JOIN [${tblU}] u ON u.IDUtente = a.IDUtente
        WHERE 1=1
-       ${extra}`
+       ${extra}
+       ORDER BY a.[DataFine] DESC, a.[IDIscrizione] DESC`
     )
     return (r.recordset ?? []) as Record<string, unknown>[]
   } catch (e) {

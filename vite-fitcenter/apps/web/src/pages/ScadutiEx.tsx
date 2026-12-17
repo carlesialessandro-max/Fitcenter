@@ -396,8 +396,8 @@ export function ScadutiEx() {
           </h1>
           <p className="mt-1 max-w-3xl text-sm text-zinc-500">
             {isConsulente
-              ? "Solo i clienti del tuo venduto, senza rinnovo in corso. Puoi chiamare, registrare la telefonata e inviare SMS o email."
-              : "Adulti = GOLD, rinnovi, gym, nuoto, corsi, rossi/verdi, master, private adulti. Bambini = acquaticità, agonismo categorie, scuola nuoto bambini, private bambini. Niente FITNESS_old, abbigliamento squadra, tesseramenti. Nessun gruppo spuntato = tutto il listino. Newsletter = «Con email»; SMS = «Solo cellulare (niente email)» (chi ha già la mail è escluso)."}
+              ? "Scaduti da massimo 12 mesi, i più recenti in cima. Solo se in anagrafica il venditore sei tu, senza rinnovo in corso. Puoi chiamare, registrare la telefonata e inviare SMS o email."
+              : "Scaduti da massimo 12 mesi, i più recenti in cima. Il venditore in anagrafica è quello dell'iscrizione. Adulti = GOLD, rinnovi, gym, nuoto, corsi, rossi/verdi, master, private adulti. Bambini = acquaticità, agonismo categorie, scuola nuoto bambini, private bambini. Niente FITNESS_old, abbigliamento squadra, tesseramenti. Nessun gruppo spuntato = tutto il listino. Newsletter = «Con email»; SMS = «Solo cellulare (niente email)» (chi ha già la mail è escluso)."}
           </p>
         </div>
         <label className="flex items-center gap-2 text-sm text-zinc-400">
@@ -634,7 +634,7 @@ export function ScadutiEx() {
           {isFetching ? "Caricamento lista…" : "Carica lista"}
         </button>
         {applied == null ? (
-          <p className="text-sm text-zinc-500">Imposta i filtri e premi Carica lista. Non si scaricano i 50mila all&apos;apertura.</p>
+          <p className="text-sm text-zinc-500">Imposta i filtri e premi Carica lista. Solo scaduti da massimo 12 mesi.</p>
         ) : null}
       </div>
 

@@ -1897,7 +1897,7 @@ type ScadutiLoadOpts = {
 function scadutiFiltroKey(asOfKey: string, opts: ScadutiLoadOpts): string {
   const gruppi = (opts.gruppi ?? []).map((x) => x.trim()).filter(Boolean).sort().join(",")
   const piani = (opts.piani ?? []).map((x) => x.trim()).filter(Boolean).sort().join(",")
-  return `ex-v10-${asOfKey}|${opts.idConsultant ?? ""}|${opts.segmento ?? ""}|${opts.sesso ?? ""}|${opts.q ?? ""}|${gruppi}|${piani}`
+  return `ex-v11-${asOfKey}|${opts.idConsultant ?? ""}|${opts.segmento ?? ""}|${opts.sesso ?? ""}|${opts.q ?? ""}|${gruppi}|${piani}`
 }
 
 async function scadutiConsultantIdFromReq(req: Request, bodyConsulente?: string): Promise<string | undefined> {
@@ -1958,7 +1958,7 @@ async function loadScadutiContatti(date: Date, opts: ScadutiLoadOpts = {}): Prom
   const minFine = (() => {
     const p = parseYmdKey(asOfKey)
     if (!p) return "2018-01-01"
-    return `${p.year - 8}-${pad2(p.month)}-${pad2(p.day)}`
+    return `${p.year - 1}-${pad2(p.month)}-${pad2(p.day)}`
   })()
   const scadutiPairs = pairs.filter((pair) => {
     const id = String(pair.a.clienteId ?? "").trim()
@@ -2068,6 +2068,8 @@ async function loadScadutiContatti(date: Date, opts: ScadutiLoadOpts = {}): Prom
 
 function sortScadutiContatti(list: AttiviContatto[]): AttiviContatto[] {
   return [...list].sort((a, b) => {
+    const fine = (b.dataFine ?? "").localeCompare(a.dataFine ?? "")
+    if (fine) return fine
     const c = (a.cognome || "").localeCompare(b.cognome || "", "it")
     if (c) return c
     return (a.nomeProprio || a.nome).localeCompare(b.nomeProprio || b.nome, "it")
