@@ -220,6 +220,7 @@ export const dataApi = {
     q?: string
     gruppi?: string[]
     piani?: string[]
+    consulente?: string
   }) => {
     const params = new URLSearchParams()
     if (opts?.asOf) params.set("asOf", opts.asOf)
@@ -228,6 +229,7 @@ export const dataApi = {
     if (opts?.q?.trim()) params.set("q", opts.q.trim())
     if (opts?.gruppi?.length) params.set("gruppi", opts.gruppi.join(","))
     if (opts?.piani?.length) params.set("piani", opts.piani.join(","))
+    if (opts?.consulente) params.set("consulente", opts.consulente)
     const q = params.toString()
     return api.get<AbbScadutiContattiResponse>(`/data/abbonamenti-scaduti-contatti${q ? `?${q}` : ""}`)
   },

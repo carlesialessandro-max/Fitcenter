@@ -285,7 +285,7 @@ export function AttiviInviaMessaggio({ asOf, consulente, elenco = "attivi", dest
       const base = {
         asOf,
         elenco,
-        consulente: elenco === "attivi" ? consulente || undefined : undefined,
+        consulente: consulente || undefined,
         segmento: elenco === "scaduti" ? filtriScaduti?.segmento ?? segmento : segmento,
         sesso:
           elenco === "scaduti"

@@ -1891,12 +1891,22 @@ type ScadutiLoadOpts = {
   q?: string
   gruppi?: string[]
   piani?: string[]
+  idConsultant?: string
 }
 
 function scadutiFiltroKey(asOfKey: string, opts: ScadutiLoadOpts): string {
   const gruppi = (opts.gruppi ?? []).map((x) => x.trim()).filter(Boolean).sort().join(",")
   const piani = (opts.piani ?? []).map((x) => x.trim()).filter(Boolean).sort().join(",")
-  return `ex-v9-${asOfKey}|${opts.segmento ?? ""}|${opts.sesso ?? ""}|${opts.q ?? ""}|${gruppi}|${piani}`
+  return `ex-v10-${asOfKey}|${opts.idConsultant ?? ""}|${opts.segmento ?? ""}|${opts.sesso ?? ""}|${opts.q ?? ""}|${gruppi}|${piani}`
+}
+
+async function scadutiConsultantIdFromReq(req: Request, bodyConsulente?: string): Promise<string | undefined> {
+  const u = getScopedUser(req)
+  if (u.role === "operatore") {
+    return resolveConsultantId(getOperatoreConsulenteNome(req) ?? undefined)
+  }
+  const q = String(bodyConsulente ?? req.query.consulente ?? "").trim()
+  return q ? resolveConsultantId(q) : undefined
 }
 
 async function loadScadutiContatti(date: Date, opts: ScadutiLoadOpts = {}): Promise<AttiviContattiLoaded> {
@@ -1915,6 +1925,7 @@ async function loadScadutiContatti(date: Date, opts: ScadutiLoadOpts = {}): Prom
     q: opts.q,
     gruppi: opts.gruppi,
     piani: opts.piani,
+    idConsultant: opts.idConsultant,
   })
   const pairs = rawRows.map((row) => ({ row, a: rowToAbbonamento(row) }))
 
@@ -2063,7 +2074,7 @@ function sortScadutiContatti(list: AttiviContatto[]): AttiviContatto[] {
   })
 }
 
-/** Admin: catalogo gruppi/prodotti degli scaduti (non solo il listino ancora in vigore). */
+/** Catalogo gruppi/prodotti degli scaduti (non solo il listino ancora in vigore). */
 export async function getAbbonamentiScadutiCatalogo(req: Request, res: Response) {
   try {
     const { key } = parseAsOf(req)
@@ -2078,7 +2089,7 @@ export async function getAbbonamentiScadutiCatalogo(req: Request, res: Response)
   }
 }
 
-/** Admin: ex / scaduti (niente rinnovo in corso) per liste da scaricare. Caricare solo dopo i filtri. */
+/** Ex / scaduti (niente rinnovo in corso). Le consulenti vedono solo i propri. */
 export async function getAbbonamentiScadutiContatti(req: Request, res: Response) {
   try {
     const { date, key } = parseAsOf(req)
@@ -2087,7 +2098,12 @@ export async function getAbbonamentiScadutiContatti(req: Request, res: Response)
     const q = String(req.query.q ?? "").trim()
     const gruppi = parseCategorieParam(req.query.gruppi ?? req.query.gruppo)
     const piani = parseCategorieParam(req.query.piani)
-    const loaded = await loadScadutiContatti(date, { segmento, sesso, q, gruppi, piani })
+    const idConsultant = await scadutiConsultantIdFromReq(req)
+    if (getScopedUser(req).role === "operatore" && !idConsultant) {
+      res.json({ asOf: key, totale: 0, conEmail: 0, conTelefono: 0, categorie: [], piani: [], rows: [] })
+      return
+    }
+    const loaded = await loadScadutiContatti(date, { segmento, sesso, q, gruppi, piani, idConsultant })
     const filtered = filterAttiviContatti(loaded.rows, {
       segmento,
       sesso,
@@ -2407,18 +2423,24 @@ export async function postAbbonamentiAttiviInvia(req: Request, res: Response) {
     const piani = parseCategorieParam(body.piani)
     const qFiltro = String(body.q ?? "").trim()
     let rows
+    const idConsultant = await scadutiConsultantIdFromReq(req, String(body.consulente ?? "").trim())
     if (elenco === "scaduti") {
+      if (getScopedUser(req).role === "operatore" && !idConsultant) {
+        return res.status(403).json({ message: "Consulente non associata all'account" })
+      }
       const loaded = await loadScadutiContatti(date, {
         segmento: body.segmento,
         sesso: body.sesso,
         q: qFiltro,
         gruppi: categorie,
         piani,
+        idConsultant,
       })
       rows = loaded.rows
     } else {
-      const consulenteQ = String(body.consulente ?? "").trim()
-      const idConsultant = consulenteQ ? await resolveConsultantId(consulenteQ) : undefined
+      if (getScopedUser(req).role === "operatore") {
+        return res.status(403).json({ message: "Invio attivi riservato all'admin" })
+      }
       const loaded = await loadAttiviContatti(date, idConsultant)
       rows = filterAttiviContatti(loaded.rows, { segmento: body.segmento, categorie, piani, sesso: body.sesso })
     }

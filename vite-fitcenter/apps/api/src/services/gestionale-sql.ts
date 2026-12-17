@@ -2390,6 +2390,7 @@ export type QueryScadutiExOpts = {
   q?: string
   gruppi?: string[]
   piani?: string[]
+  idConsultant?: string
 }
 
 /**
@@ -2440,6 +2441,14 @@ export async function queryAbbonamentiScadutiEx(
   `
 
   let req = p.request().input("asOf", sql.VarChar(10), asOf)
+  const vendorIds = opts?.idConsultant ? parseConsultantIds(opts.idConsultant) : []
+  if (vendorIds.length) {
+    vendorIds.forEach((id, i) => {
+      req = req.input(`vid${i}`, sql.Int, id)
+    })
+    const inList = vendorIds.map((_, i) => `@vid${i}`).join(", ")
+    extra += ` AND a.[IDVenditore] IN (${inList})`
+  }
   if (qSafe) {
     req = req.input("q", sql.NVarChar(80), `%${qSafe}%`)
     extra += `

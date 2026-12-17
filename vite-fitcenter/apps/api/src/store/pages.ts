@@ -86,6 +86,7 @@ export const ROLE_DEFAULT_PAGES: Record<Role, string[]> = {
     "/telefonate",
     "/stampa-report",
     "/abbonamenti",
+    "/scaduti",
     "/andamento-vendite",
     "/andamento-vendite-bambini",
     "/vendite-cross",
@@ -157,6 +158,11 @@ export function mergeRolePageGaps(role: Role, pages: string[]): string[] {
   const out = [...pages]
   if (!out.includes("/ferie") && (ROLE_DEFAULT_PAGES[role] ?? []).includes("/ferie")) {
     out.push("/ferie")
+  }
+  if (role === "operatore" && !out.includes("/scaduti") && (ROLE_DEFAULT_PAGES[role] ?? []).includes("/scaduti")) {
+    const i = out.indexOf("/abbonamenti")
+    if (i >= 0) out.splice(i + 1, 0, "/scaduti")
+    else out.push("/scaduti")
   }
   if (role === "firme" && !out.includes("/firme")) {
     const i = out.indexOf("/firma-cassa")

@@ -38,6 +38,7 @@ const navOperatore: NavItem[] = [
     { to: "/telefonate", label: "Telefonate" },
     { to: "/stampa-report", label: "Stampa report" },
     { to: "/abbonamenti", label: "Abbonamenti in Scadenza" },
+    { to: "/scaduti", label: "Scaduti / Ex" },
     { to: "/andamento-vendite", label: "Andamento Vendite" },
     { to: "/andamento-vendite-bambini", label: "Andamento vendite bambini" },
     { to: "/vendite-cross", label: "Cross" },

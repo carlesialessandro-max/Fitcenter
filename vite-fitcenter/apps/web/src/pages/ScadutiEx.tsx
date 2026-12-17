@@ -5,6 +5,8 @@ import * as XLSX from "xlsx"
 import { dataApi } from "@/api/data"
 import { AttiviInviaMessaggio } from "@/components/AttiviInviaMessaggio"
 import { AttiviInviiLog } from "@/components/AttiviInviiLog"
+import { ChiamaButton } from "@/components/ChiamaButton"
+import { RegistraTelefonataButton } from "@/components/RegistraTelefonataButton"
 import { useAuth } from "@/contexts/AuthContext"
 import type { AttiviContatto, AttiviProdotto } from "@/types/gestionale"
 
@@ -189,7 +191,8 @@ type FiltriCaricati = {
 }
 
 export function ScadutiEx() {
-  const { role } = useAuth()
+  const { role, consulenteNome } = useAuth()
+  const isConsulente = role === "operatore"
   const [searchParams, setSearchParams] = useSearchParams()
   const asOfParam = searchParams.get("asOf")?.trim()
   const asOf = asOfParam && /^\d{4}-\d{2}-\d{2}$/.test(asOfParam) ? asOfParam : localIsoDate()
@@ -203,15 +206,17 @@ export function ScadutiEx() {
   const [applied, setApplied] = useState<FiltriCaricati | null>(null)
   const [logOpen, setLogOpen] = useState(false)
 
+  const canUse = role === "admin" || role === "operatore"
+
   const catalogQ = useQuery({
     queryKey: ["abbonamenti-scaduti-catalogo", asOf],
     queryFn: () => dataApi.getAbbonamentiScadutiCatalogo({ asOf }),
-    enabled: role === "admin",
+    enabled: canUse,
     staleTime: 5 * 60_000,
   })
 
   const { data, isFetching, error, refetch } = useQuery({
-    queryKey: ["abbonamenti-scaduti-contatti", applied],
+    queryKey: ["abbonamenti-scaduti-contatti", applied, isConsulente ? consulenteNome : ""],
     queryFn: () =>
       dataApi.getAbbonamentiScadutiContatti({
         asOf: applied!.asOf,
@@ -220,8 +225,9 @@ export function ScadutiEx() {
         q: applied!.q || undefined,
         gruppi: applied!.gruppi.length ? applied!.gruppi : undefined,
         piani: applied!.piani.length ? applied!.piani : undefined,
+        consulente: isConsulente ? consulenteNome || undefined : undefined,
       }),
-    enabled: role === "admin" && applied != null,
+    enabled: canUse && applied != null,
     staleTime: 60_000,
   })
 
@@ -306,6 +312,18 @@ export function ScadutiEx() {
     setSelected(new Set(rows.map((r) => r.clienteId)))
   }, [rowKey])
 
+  useEffect(() => {
+    if (!isConsulente || applied != null) return
+    setApplied({
+      asOf,
+      segmento: "adulti",
+      sesso: "tutti",
+      q: "",
+      gruppi: [],
+      piani: [],
+    })
+  }, [isConsulente, applied, asOf])
+
   const caricaLista = () => {
     const gruppiAll = gruppi.length > 0 && gruppiSel.size === gruppi.length
     const pianiAll = prodottiSelect.length > 0 && pianiSel.size === prodottiSelect.length
@@ -346,12 +364,12 @@ export function ScadutiEx() {
     [rows, selected]
   )
 
-  if (role !== "admin") {
+  if (!canUse) {
     return (
       <div className="flex min-h-[40vh] items-center justify-center p-6">
         <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-8 text-center">
           <h2 className="text-lg font-semibold text-zinc-200">Scaduti / Ex</h2>
-          <p className="mt-2 text-sm text-zinc-500">Disponibile solo per admin.</p>
+          <p className="mt-2 text-sm text-zinc-500">Disponibile per admin e consulenti.</p>
           <Link to="/" className="mt-4 inline-block text-sm text-amber-400 hover:underline">
             Torna al menu
           </Link>
@@ -373,12 +391,13 @@ export function ScadutiEx() {
           <Link to="/" className="text-sm text-zinc-500 hover:text-amber-400">
             ← Menu
           </Link>
-          <h1 className="mt-2 text-2xl font-semibold text-zinc-100">Scaduti / Ex</h1>
+          <h1 className="mt-2 text-2xl font-semibold text-zinc-100">
+            {isConsulente ? `I tuoi scaduti / ex${consulenteNome ? ` · ${consulenteNome}` : ""}` : "Scaduti / Ex"}
+          </h1>
           <p className="mt-1 max-w-3xl text-sm text-zinc-500">
-            Adulti = GOLD, rinnovi, gym, nuoto, corsi, rossi/verdi, master, private adulti. Bambini =
-            acquaticità, agonismo categorie, scuola nuoto bambini, private bambini. Niente FITNESS_old,
-            abbigliamento squadra, tesseramenti. Nessun gruppo spuntato = tutto il listino.
-            Newsletter = «Con email»; SMS = «Solo cellulare (niente email)» (chi ha già la mail è escluso).
+            {isConsulente
+              ? "Solo i clienti del tuo venduto, senza rinnovo in corso. Puoi chiamare, registrare la telefonata e inviare SMS o email."
+              : "Adulti = GOLD, rinnovi, gym, nuoto, corsi, rossi/verdi, master, private adulti. Bambini = acquaticità, agonismo categorie, scuola nuoto bambini, private bambini. Niente FITNESS_old, abbigliamento squadra, tesseramenti. Nessun gruppo spuntato = tutto il listino. Newsletter = «Con email»; SMS = «Solo cellulare (niente email)» (chi ha già la mail è escluso)."}
           </p>
         </div>
         <label className="flex items-center gap-2 text-sm text-zinc-400">
@@ -665,22 +684,25 @@ export function ScadutiEx() {
               {applied ? (
                 <AttiviInviaMessaggio
                   asOf={applied.asOf}
+                  consulente={isConsulente ? consulenteNome || undefined : undefined}
                   elenco="scaduti"
                   destinatari={selectedRows}
                   filtriScaduti={applied}
                 />
               ) : null}
-              <button
-                type="button"
-                onClick={() => setLogOpen((v) => !v)}
-                className={`rounded-lg border px-3 py-1.5 text-sm ${
-                  logOpen
-                    ? "border-amber-500 bg-amber-500/20 text-amber-100"
-                    : "border-zinc-600 text-zinc-300 hover:bg-zinc-800"
-                }`}
-              >
-                {logOpen ? "Chiudi log invii" : "Log invii"}
-              </button>
+              {role === "admin" ? (
+                <button
+                  type="button"
+                  onClick={() => setLogOpen((v) => !v)}
+                  className={`rounded-lg border px-3 py-1.5 text-sm ${
+                    logOpen
+                      ? "border-amber-500 bg-amber-500/20 text-amber-100"
+                      : "border-zinc-600 text-zinc-300 hover:bg-zinc-800"
+                  }`}
+                >
+                  {logOpen ? "Chiudi log invii" : "Log invii"}
+                </button>
+              ) : null}
               <button
                 type="button"
                 disabled={!selectedRows.length}
@@ -709,6 +731,7 @@ export function ScadutiEx() {
                   <th className="px-2 py-1.5 font-medium">Nome</th>
                   <th className="px-2 py-1.5 font-medium">Email</th>
                   <th className="px-2 py-1.5 font-medium">Cellulare</th>
+                  <th className="px-2 py-1.5 font-medium">Azioni</th>
                   <th className="px-2 py-1.5 font-medium">Ultimo scaduto</th>
                 </tr>
               </thead>
@@ -729,6 +752,28 @@ export function ScadutiEx() {
                     <td className="px-2 py-1.5 text-zinc-100">{r.nomeProprio || r.nome}</td>
                     <td className="px-2 py-1.5 text-xs text-zinc-300">{r.email || <span className="text-zinc-600">no email</span>}</td>
                     <td className="px-2 py-1.5 text-xs text-zinc-300">{r.telefono || <span className="text-zinc-600">no tel</span>}</td>
+                    <td className="px-2 py-1.5">
+                      {r.telefono ? (
+                        <div className="flex flex-wrap items-center gap-1">
+                          <ChiamaButton
+                            telefono={r.telefono}
+                            nomeContatto={`${r.cognome ?? ""} ${r.nomeProprio || r.nome}`.trim()}
+                            tipo="cliente"
+                            clienteId={r.clienteId}
+                            compact
+                          />
+                          <RegistraTelefonataButton
+                            telefono={r.telefono}
+                            nomeContatto={`${r.cognome ?? ""} ${r.nomeProprio || r.nome}`.trim()}
+                            tipo="cliente"
+                            clienteId={r.clienteId}
+                            consulenteNomeOverride={isConsulente ? consulenteNome : undefined}
+                          />
+                        </div>
+                      ) : (
+                        <span className="text-xs text-zinc-600">—</span>
+                      )}
+                    </td>
                     <td className="max-w-[280px] truncate px-2 py-1.5 text-xs text-zinc-500" title={r.piano}>
                       {fmtData(r.dataFine)} · {r.piano}
                     </td>
@@ -736,7 +781,7 @@ export function ScadutiEx() {
                 ))}
                 {hasLoaded && rows.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-3 py-8 text-center text-zinc-500">
+                    <td colSpan={7} className="px-3 py-8 text-center text-zinc-500">
                       Nessuno scaduto / ex con questi filtri.
                     </td>
                   </tr>
@@ -744,7 +789,7 @@ export function ScadutiEx() {
               </tbody>
             </table>
           </div>
-          {logOpen ? <AttiviInviiLog /> : null}
+          {role === "admin" && logOpen ? <AttiviInviiLog /> : null}
         </>
       )}
     </div>
