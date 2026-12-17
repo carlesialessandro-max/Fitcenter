@@ -222,11 +222,7 @@ export function DettaglioVenditePrimoPiano({
       {incentiviProgress ? (
         <div className="space-y-3">
           {incentiviProgress.perConsulente.map((row) => (
-            <SchedaIncentiviConsulente
-              key={row.consulente}
-              row={row}
-              gating={incentiviProgress.targets.bonusSoloSeBudget !== false}
-            />
+            <SchedaIncentiviConsulente key={row.consulente} row={row} />
           ))}
           <TabellaIncentivi data={incentiviProgress} titolo="Dettaglio incentivi (referral, budget, ore extra, SPA, Reformer, ESTIVO)" />
         </div>

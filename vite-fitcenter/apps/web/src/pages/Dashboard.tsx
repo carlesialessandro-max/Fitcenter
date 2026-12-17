@@ -28,9 +28,10 @@ function emptyIncentivi(): BudgetIncentiviMese {
     spa: { premioOgni: 0, soglia: 0, premioSoglia: 0, extraOltre: 0 },
     reformer: { premioOgni: 0, soglia: 0, premioSoglia: 0, extraOltre: 0 },
     estivo: { premioOgni: 0, soglia: 0, premioSoglia: 0, extraOltre: 0 },
+    premioBudget90Euro: 50,
+    premioBudget100Euro: 100,
     raggiungimentoBudgetEuro: 100,
     oreExtraEuroOra: 10,
-    bonusSoloSeBudget: true,
   }
 }
 
@@ -142,7 +143,10 @@ export function Dashboard() {
             spa: { ...emptyIncentivi().spa, ...inc.spa },
             reformer: { ...emptyIncentivi().reformer, ...inc.reformer },
             estivo: { ...emptyIncentivi().estivo, ...inc.estivo },
-            bonusSoloSeBudget: inc.bonusSoloSeBudget !== false,
+            premioBudget100Euro: inc.premioBudget100Euro || inc.raggiungimentoBudgetEuro || 100,
+            premioBudget90Euro:
+              inc.premioBudget90Euro || Math.round((inc.premioBudget100Euro || inc.raggiungimentoBudgetEuro || 100) / 2),
+            raggiungimentoBudgetEuro: inc.premioBudget100Euro || inc.raggiungimentoBudgetEuro || 100,
           }
         : emptyIncentivi()
     )
@@ -727,28 +731,10 @@ export function Dashboard() {
                 <div>
                   <h4 className="text-sm font-medium text-zinc-200">Regole incentivo (stesse per tutte)</h4>
                   <p className="mt-0.5 text-[11px] text-zinc-500">
-                    Referral come da foglio: 10 → 100 €, da 10 a 15 → +5 € ciascuno, oltre 15 → +10 €. Budget raggiunto
-                    100 €. Ore extra 10 €/ora oltre Carmen 40h / Serena e Ombretta 30h a settimana. SPA (percorso SPA +
-                    Premium nuovi/rinnovi), Reformer (solo pacchetti Reformer) e ESTIVO (piscina esterna/parco + Gold): pezzi
-                    venduti, non euro.
+                    Ogni obiettivo è indipendente e si paga alla propria soglia. Budget: 50 € al 90%, 100 € al 100%.
+                    Referral a scaglioni. SPA / Reformer / ESTIVO: sotto soglia 0 € se «€ per vendita» è 0; alla soglia
+                    bonus + extra sui pezzi oltre. Ore extra 10 €/ora oltre Carmen 40h / Serena e Ombretta 30h.
                   </p>
-                  <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-md border border-violet-800/60 bg-violet-950/40 px-2.5 py-2 text-xs text-zinc-200">
-                    <input
-                      type="checkbox"
-                      className="mt-0.5"
-                      checked={budgetIncentivi.bonusSoloSeBudget !== false}
-                      onChange={(e) =>
-                        setBudgetIncentivi((p) => ({ ...p, bonusSoloSeBudget: e.target.checked }))
-                      }
-                    />
-                    <span>
-                      Sblocca bonus soglia ed extra (Referral, SPA, Reformer, Estivo) solo al raggiungimento del budget
-                      <span className="mt-0.5 block text-[11px] font-normal text-zinc-500">
-                        Senza 100% restano i gettoni base (pezzi × €) e le ore extra. Scaglioni referral, bonus soglia e
-                        extra oltre soglia si sbloccano al budget.
-                      </span>
-                    </span>
-                  </label>
                 </div>
                 <div className="grid gap-2 text-xs text-zinc-300 sm:grid-cols-2">
                   <label className="grid gap-1">
@@ -827,17 +813,34 @@ export function Dashboard() {
                     />
                   </label>
                   <label className="grid gap-1">
-                    Premio se raggiungono il budget (€)
+                    Premio al 90% del budget (€)
                     <input
                       type="number"
                       min={0}
-                      value={budgetIncentivi.raggiungimentoBudgetEuro || ""}
+                      value={budgetIncentivi.premioBudget90Euro || ""}
                       onChange={(e) =>
                         setBudgetIncentivi((p) => ({
                           ...p,
-                          raggiungimentoBudgetEuro: Number(e.target.value) || 0,
+                          premioBudget90Euro: Number(e.target.value) || 0,
                         }))
                       }
+                      className="rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-100"
+                    />
+                  </label>
+                  <label className="grid gap-1">
+                    Premio al 100% del budget (€)
+                    <input
+                      type="number"
+                      min={0}
+                      value={budgetIncentivi.premioBudget100Euro || budgetIncentivi.raggiungimentoBudgetEuro || ""}
+                      onChange={(e) => {
+                        const n = Number(e.target.value) || 0
+                        setBudgetIncentivi((p) => ({
+                          ...p,
+                          premioBudget100Euro: n,
+                          raggiungimentoBudgetEuro: n,
+                        }))
+                      }}
                       className="rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-100"
                     />
                   </label>
@@ -868,8 +871,8 @@ export function Dashboard() {
                       — n. abbonamenti venduti
                     </p>
                     <p className="text-[11px] text-zinc-500">
-                      Stesso conteggio della pagina Attivi. Ogni pezzo venduto paga. Bonus extra se raggiungono una
-                      soglia, e ancora di più per ciascuno oltre.
+                      Stesso conteggio della pagina Attivi. Se «€ per ogni vendita» è 0, sotto soglia il premio è 0 €.
+                      Alla soglia: bonus al raggiungimento + extra per ogni pezzo oltre.
                     </p>
                     <div className="mt-2 grid gap-2 text-xs text-zinc-300 sm:grid-cols-2">
                       <label className="grid gap-1">

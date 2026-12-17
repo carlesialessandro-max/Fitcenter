@@ -25,10 +25,12 @@ export type IncentiviMese = {
   spa: VenditaCountRegola
   reformer: VenditaCountRegola
   estivo: VenditaCountRegola
+  /** Premio al 90% del budget. */
+  premioBudget90Euro: number
+  /** Premio al 100% del budget. Alias storico: raggiungimentoBudgetEuro. */
+  premioBudget100Euro: number
   raggiungimentoBudgetEuro: number
   oreExtraEuroOra: number
-  /** Se true, soglie/extra (referral, SPA, Reformer, ESTIVO) solo a budget 100%. */
-  bonusSoloSeBudget: boolean
 }
 
 export const DEFAULT_INCENTIVI: IncentiviMese = {
@@ -36,9 +38,10 @@ export const DEFAULT_INCENTIVI: IncentiviMese = {
   spa: { premioOgni: 0, soglia: 0, premioSoglia: 0, extraOltre: 0 },
   reformer: { premioOgni: 0, soglia: 0, premioSoglia: 0, extraOltre: 0 },
   estivo: { premioOgni: 0, soglia: 0, premioSoglia: 0, extraOltre: 0 },
+  premioBudget90Euro: 50,
+  premioBudget100Euro: 100,
   raggiungimentoBudgetEuro: 100,
   oreExtraEuroOra: 10,
-  bonusSoloSeBudget: true,
 }
 
 /** Orario settimanale da contratto: extra = ore oltre queste, a 10 €/ora. */
@@ -84,9 +87,10 @@ function cloneDefaults(): IncentiviMese {
     spa: { ...d.spa },
     reformer: { ...d.reformer },
     estivo: { ...d.estivo },
-    raggiungimentoBudgetEuro: d.raggiungimentoBudgetEuro,
+    premioBudget90Euro: d.premioBudget90Euro,
+    premioBudget100Euro: d.premioBudget100Euro,
+    raggiungimentoBudgetEuro: d.premioBudget100Euro,
     oreExtraEuroOra: d.oreExtraEuroOra,
-    bonusSoloSeBudget: d.bonusSoloSeBudget,
   }
 }
 
@@ -116,14 +120,20 @@ function normVendita(raw: unknown): VenditaCountRegola {
 
 function normMese(raw: unknown): IncentiviMese {
   const o = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {}
+  const premioBudget100Euro = posInt(
+    o.premioBudget100Euro ?? o.raggiungimentoBudgetEuro,
+    DEFAULT_INCENTIVI.premioBudget100Euro
+  )
+  const premioBudget90Euro = posInt(o.premioBudget90Euro, Math.round(premioBudget100Euro / 2) || DEFAULT_INCENTIVI.premioBudget90Euro)
   return {
     referral: normReferral(o.referral),
     spa: normVendita(o.spa),
     reformer: normVendita(o.reformer),
     estivo: normVendita(o.estivo),
-    raggiungimentoBudgetEuro: posInt(o.raggiungimentoBudgetEuro, DEFAULT_INCENTIVI.raggiungimentoBudgetEuro),
+    premioBudget90Euro,
+    premioBudget100Euro,
+    raggiungimentoBudgetEuro: premioBudget100Euro,
     oreExtraEuroOra: posNum(o.oreExtraEuroOra, DEFAULT_INCENTIVI.oreExtraEuroOra),
-    bonusSoloSeBudget: o.bonusSoloSeBudget !== false,
   }
 }
 
@@ -237,13 +247,13 @@ export function evalVenditaCount(n: number, v: VenditaCountRegola): VenditaCount
   const count = Math.max(0, Math.round(n))
   const premioBase = round2(count * v.premioOgni)
   const hit = v.soglia > 0 && count >= v.soglia
-  const extraN = v.soglia > 0 ? Math.max(0, count - v.soglia) : 0
-  const premioBonus = round2((hit ? v.premioSoglia : 0) + extraN * v.extraOltre)
+  const extraN = hit ? count - v.soglia : 0
+  const premioBonus = hit ? round2(v.premioSoglia + extraN * v.extraOltre) : 0
   const premioPieno = round2(premioBase + premioBonus)
   return {
     n: count,
     soglia: v.soglia,
-    raggiunto: hit || (v.premioOgni > 0 && count > 0),
+    raggiunto: hit || (v.soglia <= 0 && v.premioOgni > 0 && count > 0),
     premioBase,
     premioBonus,
     premioPieno,
@@ -251,20 +261,27 @@ export function evalVenditaCount(n: number, v: VenditaCountRegola): VenditaCount
   }
 }
 
-export function gatePremioLinea<T extends { premioBase: number; premioPieno: number }>(
-  ev: T,
-  unlocked: boolean,
-): T & { premioMaturato: number } {
-  return { ...ev, premioMaturato: unlocked ? ev.premioPieno : ev.premioBase }
-}
-
-export function evalRaggiungimentoBudget(consuntivo: number, budget: number, premio: number) {
-  const raggiunto = budget > 0 && consuntivo + 0.005 >= budget
+export function evalRaggiungimentoBudget(
+  consuntivo: number,
+  budget: number,
+  premio90: number,
+  premio100: number = premio90,
+) {
+  const c = round2(consuntivo)
+  const b = round2(budget)
+  const pct = b > 0 ? c / b : 0
+  const pieno = b > 0 && c + 0.005 >= b
+  const meta = b > 0 && c + 0.005 >= b * 0.9
+  let premioMaturato = 0
+  if (pieno) premioMaturato = premio100
+  else if (meta) premioMaturato = premio90
   return {
-    consuntivo: round2(consuntivo),
-    budget: round2(budget),
-    raggiunto,
-    premioMaturato: raggiunto && premio > 0 ? premio : 0,
+    consuntivo: c,
+    budget: b,
+    percentuale: round2(pct * 100),
+    raggiunto: pieno,
+    soglia90: meta,
+    premioMaturato,
   }
 }
 

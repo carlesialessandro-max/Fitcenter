@@ -105,70 +105,34 @@ function fmtEuroInt(n: number): string {
   return `€${Math.round(n).toLocaleString("it-IT")}`
 }
 
-function BonusBadge({ sbloccato, gating }: { sbloccato: boolean; gating: boolean }) {
-  if (!gating) {
-    return (
-      <span className="inline-flex rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-zinc-400">
-        Bonus linee sempre attivi
-      </span>
-    )
-  }
-  if (sbloccato) {
-    return (
-      <span className="inline-flex rounded-full bg-emerald-950/80 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-emerald-300 ring-1 ring-emerald-800/70">
-        Sbloccato
-      </span>
-    )
-  }
-  return (
-    <span className="inline-flex rounded-full bg-amber-950/80 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-300 ring-1 ring-amber-800/70">
-      Da sbloccare al raggiungimento budget
-    </span>
-  )
-}
-
-function LineaPremioCell({
+function LineaPezziCell({
   n,
-  unit,
+  soglia,
   maturato,
-  bonus,
-  sbloccato,
 }: {
   n: number
-  unit: string
+  soglia: number
   maturato: number
-  bonus?: number
-  sbloccato: boolean
 }) {
-  const bonusN = bonus ?? 0
+  const hit = soglia > 0 && n >= soglia
   return (
-    <td className={`px-3 py-2 text-right ${maturato ? "text-emerald-400" : ""}`}>
-      <div>
-        {n} {unit}
+    <td className={`px-3 py-2 text-right ${hit || maturato > 0 ? "text-emerald-400" : ""}`}>
+      <div className="tabular-nums">
+        {n} / {soglia || "—"} pz
+        {hit ? " ✓" : ""}
       </div>
-      {maturato ? <div className="text-[11px] text-amber-400/90">{fmtEuroInt(maturato)}</div> : null}
-      {bonusN > 0 ? (
-        <div className={`text-[11px] ${sbloccato ? "text-emerald-400/80" : "text-amber-500/80"}`}>
-          {sbloccato ? "+" : "bloccati "}
-          {fmtEuroInt(bonusN)}
-        </div>
-      ) : null}
+      <div className={`text-[11px] tabular-nums ${maturato > 0 ? "text-amber-400/90" : "text-zinc-500"}`}>
+        {fmtEuroInt(maturato)}
+      </div>
     </td>
   )
 }
 
-export function SchedaIncentiviConsulente({
-  row,
-  gating,
-}: {
-  row: BudgetIncentiviConsulente
-  gating: boolean
-}) {
-  const sbloccato = row.bonusSbloccato !== false
-  const garantito = row.maturatoGarantito ?? 0
-  const bonus = row.bonusPotenziali ?? 0
+export function SchedaIncentiviConsulente({ row }: { row: BudgetIncentiviConsulente }) {
   const pct =
-    row.budget.budget > 0 ? Math.min(100, Math.round((row.budget.consuntivo / row.budget.budget) * 1000) / 10) : 0
+    row.budget.percentuale ??
+    (row.budget.budget > 0 ? Math.round((row.budget.consuntivo / row.budget.budget) * 1000) / 10 : 0)
+  const budgetLabel = row.budget.raggiunto ? "100%" : row.budget.soglia90 ? "90%" : `${pct}%`
   return (
     <div className="rounded-xl border border-violet-900/50 bg-violet-950/20 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -178,38 +142,25 @@ export function SchedaIncentiviConsulente({
             Budget {pct}% · {fmtEuroInt(row.budget.consuntivo)} su {fmtEuroInt(row.budget.budget)}
           </p>
         </div>
-        <BonusBadge sbloccato={sbloccato} gating={gating} />
+        <span
+          className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide ${
+            row.budget.raggiunto
+              ? "bg-emerald-950/80 text-emerald-300 ring-1 ring-emerald-800/70"
+              : row.budget.soglia90
+                ? "bg-amber-950/80 text-amber-300 ring-1 ring-amber-800/70"
+                : "bg-zinc-800 text-zinc-400"
+          }`}
+        >
+          Budget {budgetLabel}
+          {row.budget.premioMaturato ? ` · ${fmtEuroInt(row.budget.premioMaturato)}` : ""}
+        </span>
       </div>
-      <div className="mt-3 grid gap-3 sm:grid-cols-3">
-        <div className="rounded-lg border border-zinc-800 bg-zinc-950/40 p-3">
-          <p className="text-[11px] uppercase tracking-wider text-zinc-500">Maturato garantito</p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums text-amber-300">{fmtEuroInt(garantito)}</p>
-          <p className="mt-1 text-[11px] text-zinc-500">
-            Gettoni base SPA / Reformer / ESTIVO + ore extra
-          </p>
-        </div>
-        <div className="rounded-lg border border-zinc-800 bg-zinc-950/40 p-3">
-          <p className="text-[11px] uppercase tracking-wider text-zinc-500">
-            {sbloccato ? "Bonus sbloccati" : "Bonus potenziali / bloccati"}
-          </p>
-          <p className={`mt-1 text-2xl font-semibold tabular-nums ${sbloccato ? "text-emerald-300" : "text-amber-200"}`}>
-            {fmtEuroInt(bonus)}
-          </p>
-          <p className="mt-1 text-[11px] text-zinc-500">
-            Referral + soglie/extra SPA·Reformer·ESTIVO + premio budget
-          </p>
-        </div>
-        <div className="rounded-lg border border-zinc-800 bg-zinc-950/40 p-3">
-          <p className="text-[11px] uppercase tracking-wider text-zinc-500">
-            {sbloccato ? "Totale premi" : "Totale se raggiungi il budget"}
-          </p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums text-zinc-100">
-            {fmtEuroInt(sbloccato ? row.premiTotale : garantito + bonus)}
-          </p>
-          {!sbloccato ? (
-            <p className="mt-1 text-[11px] text-zinc-500">Oggi pagati {fmtEuroInt(row.premiTotale)}</p>
-          ) : null}
-        </div>
+      <div className="mt-3 rounded-lg border border-zinc-800 bg-zinc-950/40 p-3">
+        <p className="text-[11px] uppercase tracking-wider text-zinc-500">Totale maturato</p>
+        <p className="mt-1 text-2xl font-semibold tabular-nums text-amber-300">{fmtEuroInt(row.premiTotale)}</p>
+        <p className="mt-1 text-[11px] text-zinc-500">
+          Ore extra + premio budget + referral + SPA + Reformer + ESTIVO (ogni soglia indipendente)
+        </p>
       </div>
     </div>
   )
@@ -222,96 +173,63 @@ export function TabellaIncentivi({
   data: BudgetIncentiviProgressResponse
   titolo?: string
 }) {
-  const gating = data.targets.bonusSoloSeBudget !== false
   return (
     <div className="mt-3">
       {titolo ? <p className="mb-2 text-xs font-medium uppercase tracking-wider text-zinc-500">{titolo}</p> : null}
       <div className="overflow-x-auto rounded-lg border border-zinc-700">
-        <table className="w-full min-w-[52rem] text-sm">
+        <table className="w-full min-w-[44rem] text-sm">
           <thead>
             <tr className="bg-violet-950/70 text-zinc-100">
               <th className="px-3 py-2.5 text-left font-medium">Consulente</th>
               <th className="px-3 py-2.5 text-right font-medium">Referral</th>
-              <th className="px-3 py-2.5 text-right font-medium">Budget 100%</th>
+              <th className="px-3 py-2.5 text-right font-medium">Budget</th>
               <th className="px-3 py-2.5 text-right font-medium">Ore extra</th>
               <th className="px-3 py-2.5 text-right font-medium">SPA</th>
               <th className="px-3 py-2.5 text-right font-medium">Reformer</th>
               <th className="px-3 py-2.5 text-right font-medium">ESTIVO</th>
-              <th className="px-3 py-2.5 text-right font-medium">Garantito</th>
-              <th className="px-3 py-2.5 text-right font-medium">Bonus</th>
               <th className="px-3 py-2.5 text-right font-medium">Premi</th>
             </tr>
           </thead>
           <tbody className="text-zinc-300">
             {data.perConsulente.map((r) => {
-              const sbloccato = r.bonusSbloccato !== false
+              const pct =
+                r.budget.percentuale ??
+                (r.budget.budget > 0 ? Math.round((r.budget.consuntivo / r.budget.budget) * 1000) / 10 : 0)
               return (
                 <tr key={r.consulente} className="border-t border-zinc-700/50 hover:bg-zinc-800/30">
-                  <td className="px-3 py-2 font-medium text-zinc-200">
-                    <div>{r.consulente}</div>
-                    <div className="mt-1">
-                      <BonusBadge sbloccato={sbloccato} gating={gating} />
-                    </div>
-                  </td>
+                  <td className="px-3 py-2 font-medium text-zinc-200">{r.consulente}</td>
                   <td className={`px-3 py-2 text-right ${r.referral.raggiunto ? "text-emerald-400" : ""}`}>
                     <div>
                       {r.referral.n} / {r.referral.soglia || "—"}
                       {r.referral.raggiunto ? " ✓" : ""}
                     </div>
-                    {r.referral.premioMaturato ? (
-                      <div className="text-[11px] text-amber-400/90">{fmtEuroInt(r.referral.premioMaturato)}</div>
-                    ) : r.referral.premioPieno ? (
-                      <div className="text-[11px] text-amber-500/80">bloccati {fmtEuroInt(r.referral.premioPieno)}</div>
-                    ) : null}
+                    <div className={`text-[11px] tabular-nums ${r.referral.premioMaturato ? "text-amber-400/90" : "text-zinc-500"}`}>
+                      {fmtEuroInt(r.referral.premioMaturato)}
+                    </div>
                   </td>
-                  <td className={`px-3 py-2 text-right ${r.budget.raggiunto ? "text-emerald-400" : ""}`}>
-                    {r.budget.raggiunto ? "sì ✓" : "no"}
-                    {r.budget.premioMaturato ? (
-                      <div className="text-[11px] text-amber-400/90">{fmtEuroInt(r.budget.premioMaturato)}</div>
-                    ) : gating && data.targets.raggiungimentoBudgetEuro ? (
-                      <div className="text-[11px] text-amber-500/80">
-                        bloccati {fmtEuroInt(data.targets.raggiungimentoBudgetEuro)}
-                      </div>
-                    ) : null}
+                  <td className={`px-3 py-2 text-right ${r.budget.raggiunto ? "text-emerald-400" : r.budget.soglia90 ? "text-amber-300" : ""}`}>
+                    <div>
+                      {pct}%
+                      {r.budget.raggiunto ? " ✓" : r.budget.soglia90 ? " · 90%" : ""}
+                    </div>
+                    <div className={`text-[11px] tabular-nums ${r.budget.premioMaturato ? "text-amber-400/90" : "text-zinc-500"}`}>
+                      {fmtEuroInt(r.budget.premioMaturato)}
+                    </div>
                   </td>
                   <td className="px-3 py-2 text-right">
                     {r.oreExtra.oreExtra ? `${r.oreExtra.oreExtra.toLocaleString("it-IT")} h` : "—"}
                     {r.oreExtra.oreSettimanali ? (
                       <div className="text-[11px] text-zinc-500">{r.oreExtra.oreSettimanali} h/sett.</div>
                     ) : null}
-                    {r.oreExtra.premioMaturato ? (
-                      <div className="text-[11px] text-amber-400/90">{fmtEuroInt(r.oreExtra.premioMaturato)}</div>
-                    ) : null}
+                    <div className={`text-[11px] tabular-nums ${r.oreExtra.premioMaturato ? "text-amber-400/90" : "text-zinc-500"}`}>
+                      {fmtEuroInt(r.oreExtra.premioMaturato)}
+                    </div>
                   </td>
-                  <LineaPremioCell
-                    n={r.spa.n}
-                    unit="pz"
-                    maturato={r.spa.premioMaturato}
-                    bonus={sbloccato ? undefined : r.spa.premioBonus}
-                    sbloccato={sbloccato}
-                  />
-                  <LineaPremioCell
-                    n={r.reformer.n}
-                    unit="pz"
-                    maturato={r.reformer.premioMaturato}
-                    bonus={sbloccato ? undefined : r.reformer.premioBonus}
-                    sbloccato={sbloccato}
-                  />
-                  <LineaPremioCell
-                    n={r.estivo.n}
-                    unit="pz"
-                    maturato={r.estivo.premioMaturato}
-                    bonus={sbloccato ? undefined : r.estivo.premioBonus}
-                    sbloccato={sbloccato}
-                  />
-                  <td className="px-3 py-2 text-right tabular-nums text-amber-300">
-                    {fmtEuroInt(r.maturatoGarantito ?? 0)}
-                  </td>
-                  <td className={`px-3 py-2 text-right tabular-nums ${sbloccato ? "text-emerald-300" : "text-amber-200"}`}>
-                    {fmtEuroInt(r.bonusPotenziali ?? 0)}
-                  </td>
-                  <td className="px-3 py-2 text-right font-medium text-amber-400">
-                    {r.premiTotale ? fmtEuroInt(r.premiTotale) : "—"}
+                  <LineaPezziCell n={r.spa.n} soglia={r.spa.soglia} maturato={r.spa.premioMaturato} />
+                  <LineaPezziCell n={r.reformer.n} soglia={r.reformer.soglia} maturato={r.reformer.premioMaturato} />
+                  <LineaPezziCell n={r.estivo.n} soglia={r.estivo.soglia} maturato={r.estivo.premioMaturato} />
+                  <td className="px-3 py-2 text-right font-medium tabular-nums text-amber-400">
+                    {fmtEuroInt(r.premiTotale)}
                   </td>
                 </tr>
               )
@@ -320,9 +238,9 @@ export function TabellaIncentivi({
         </table>
       </div>
       <p className="mt-1.5 text-[11px] text-zinc-500">
-        Maturato garantito = gettoni base SPA/Reformer/ESTIVO + ore extra. Bonus = scaglioni referral, soglie/extra e
-        premio budget: {gating ? "si sbloccano al 100% del budget della consulente." : "le linee pagano subito; il premio budget resta al 100%."}{" "}
-        Ore extra: 10 €/ora solo oltre 40h (Carmen) o 30h (Serena e Ombretta).
+        Ogni obiettivo è indipendente. Budget: 50 € al 90%, 100 € al 100% (sotto 90% = 0). SPA / Reformer / ESTIVO: pezzi
+        / soglia; sotto soglia 0 € se non c’è gettone per vendita. Referral a scaglioni. Ore extra: 10 €/ora oltre 40h
+        (Carmen) o 30h (Serena e Ombretta).
       </p>
     </div>
   )

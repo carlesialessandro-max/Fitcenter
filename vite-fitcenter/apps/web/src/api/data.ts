@@ -73,9 +73,10 @@ export type BudgetIncentiviMese = {
   spa: BudgetVenditaCountRegola
   reformer: BudgetVenditaCountRegola
   estivo: BudgetVenditaCountRegola
+  premioBudget90Euro: number
+  premioBudget100Euro: number
   raggiungimentoBudgetEuro: number
   oreExtraEuroOra: number
-  bonusSoloSeBudget: boolean
 }
 
 export type BudgetIncentiviStoricoMese = {
@@ -112,7 +113,14 @@ export type BudgetIncentiviConsulente = {
   spa: BudgetVenditaCountEval
   reformer: BudgetVenditaCountEval
   estivo: BudgetVenditaCountEval
-  budget: { consuntivo: number; budget: number; raggiunto: boolean; premioMaturato: number }
+  budget: {
+    consuntivo: number
+    budget: number
+    percentuale?: number
+    raggiunto: boolean
+    soglia90?: boolean
+    premioMaturato: number
+  }
   oreExtra: {
     oreExtra: number
     oreLavorate?: number
@@ -121,9 +129,6 @@ export type BudgetIncentiviConsulente = {
     euroOra: number
     premioMaturato: number
   }
-  maturatoGarantito?: number
-  bonusPotenziali?: number
-  bonusSbloccato?: boolean
   premiTotale: number
 }
 
