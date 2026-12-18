@@ -44,7 +44,7 @@ export const DEFAULT_INCENTIVI: IncentiviMese = {
   oreExtraEuroOra: 10,
 }
 
-/** Orario settimanale da contratto: extra = ore oltre queste, a 10 €/ora. */
+/** Orario settimanale da contratto: extra = ore del mese oltre (queste × feriali/5), a 10 €/ora a mese chiuso. */
 export const ORE_SETTIMANALI: Record<string, number> = {
   "Carmen Severino": 40,
   "Serena Del Prete": 30,
@@ -291,14 +291,17 @@ export function evalOreExtra(args: {
   oreContratto: number
   oreSettimanali: number
   euroOra: number
+  meseChiuso?: boolean
 }) {
   const extra = Math.max(0, Math.round(args.oreExtra * 100) / 100)
+  const meseChiuso = args.meseChiuso !== false
   return {
     oreExtra: extra,
     oreLavorate: Math.round(args.oreLavorate * 100) / 100,
     oreContratto: Math.round(args.oreContratto * 100) / 100,
     oreSettimanali: args.oreSettimanali,
     euroOra: args.euroOra,
-    premioMaturato: Math.round(extra * args.euroOra * 100) / 100,
+    meseChiuso,
+    premioMaturato: meseChiuso ? Math.round(extra * args.euroOra * 100) / 100 : 0,
   }
 }

@@ -222,7 +222,7 @@ export function TabellaIncentivi({
                       <div className="text-[11px] text-zinc-500">{r.oreExtra.oreSettimanali} h/sett.</div>
                     ) : null}
                     <div className={`text-[11px] tabular-nums ${r.oreExtra.premioMaturato ? "text-amber-400/90" : "text-zinc-500"}`}>
-                      {fmtEuroInt(r.oreExtra.premioMaturato)}
+                      {r.oreExtra.meseChiuso === false ? "a fine mese" : fmtEuroInt(r.oreExtra.premioMaturato)}
                     </div>
                   </td>
                   <LineaPezziCell n={r.spa.n} soglia={r.spa.soglia} maturato={r.spa.premioMaturato} />
@@ -239,8 +239,8 @@ export function TabellaIncentivi({
       </div>
       <p className="mt-1.5 text-[11px] text-zinc-500">
         Ogni obiettivo è indipendente. Budget: 50 € al 90%, 100 € al 100% (sotto 90% = 0). SPA / Reformer / ESTIVO: pezzi
-        / soglia; sotto soglia 0 € se non c’è gettone per vendita. Referral a scaglioni. Ore extra: 10 €/ora oltre 40h
-        (Carmen) o 30h (Serena e Ombretta).
+        / soglia; sotto soglia 0 € se non c’è gettone per vendita.         Referral a scaglioni. Ore extra: totale del mese meno orario 40h (Carmen) o 30h (Serena e Ombretta);
+        10 €/ora solo a mese chiuso.
       </p>
     </div>
   )

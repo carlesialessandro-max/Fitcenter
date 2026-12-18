@@ -733,7 +733,8 @@ export function Dashboard() {
                   <p className="mt-0.5 text-[11px] text-zinc-500">
                     Ogni obiettivo è indipendente e si paga alla propria soglia. Budget: 50 € al 90%, 100 € al 100%.
                     Referral a scaglioni. SPA / Reformer / ESTIVO: sotto soglia 0 € se «€ per vendita» è 0; alla soglia
-                    bonus + extra sui pezzi oltre. Ore extra 10 €/ora oltre Carmen 40h / Serena e Ombretta 30h.
+                    bonus + extra sui pezzi oltre. Ore extra: totale del mese (non settimana), 10 €/ora a mese
+                    chiuso oltre Carmen 40h / Serena e Ombretta 30h.
                   </p>
                 </div>
                 <div className="grid gap-2 text-xs text-zinc-300 sm:grid-cols-2">
@@ -845,7 +846,7 @@ export function Dashboard() {
                     />
                   </label>
                   <label className="grid gap-1">
-                    Ore extra (€ / ora, Carmen 40h · Serena/Ombretta 30h)
+                    Ore extra (€ / ora a fine mese, Carmen 40h · Serena/Ombretta 30h)
                     <input
                       type="number"
                       min={0}

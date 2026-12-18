@@ -3651,14 +3651,6 @@ export async function setBudget(req: Request, res: Response) {
   }
 }
 
-function mondayOfIso(iso: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
-  if (!m) return iso
-  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0))
-  const diff = (d.getUTCDay() + 6) % 7
-  return addCalendarDaysIso(iso, -diff)
-}
-
 function isWeekdayIso(iso: string): boolean {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
   if (!m) return false
@@ -3667,11 +3659,11 @@ function isWeekdayIso(iso: string): boolean {
 }
 
 /**
- * Extra vs orario settimanale (Carmen 40h, Serena/Ombretta 30h).
- * Ogni settimana a sé: extra solo se le ore di quella settimana superano 30/40,
- * anche se la settimana è spezzata sul mese (niente extra “a giornata”).
+ * Extra vs orario di contratto sul mese intero (Carmen 40h/sett, Serena/Ombretta 30h/sett).
+ * Contratto = ore settimanali × (giorni feriali del mese / 5). Extra = ore lavorate − contratto.
+ * Il premio si applica solo a mese chiuso.
  */
-function oreExtraVsSettimanali(
+function oreExtraVsMese(
   rows: { giorno: string; oraInizio: string; oraFine: string }[],
   weeklyHours: number,
   fromIso: string,
@@ -3684,20 +3676,12 @@ function oreExtraVsSettimanali(
   }
   let oreLavorate = 0
   for (const v of perDay.values()) oreLavorate += v
-  const weeks = new Map<string, { worked: number; weekdays: number }>()
+  let weekdays = 0
   for (let d = fromIso; d <= toIso; d = addCalendarDaysIso(d, 1)) {
-    const mon = mondayOfIso(d)
-    const cur = weeks.get(mon) ?? { worked: 0, weekdays: 0 }
-    if (isWeekdayIso(d)) cur.weekdays += 1
-    cur.worked += perDay.get(d) ?? 0
-    weeks.set(mon, cur)
+    if (isWeekdayIso(d)) weekdays += 1
   }
-  let oreContratto = 0
-  let oreExtra = 0
-  for (const w of weeks.values()) {
-    oreContratto += weeklyHours * (w.weekdays / 5)
-    oreExtra += Math.max(0, w.worked - weeklyHours)
-  }
+  const oreContratto = weeklyHours * (weekdays / 5)
+  const oreExtra = Math.max(0, oreLavorate - oreContratto)
   return {
     oreLavorate: Math.round(oreLavorate * 100) / 100,
     oreContratto: Math.round(oreContratto * 100) / 100,
@@ -3753,11 +3737,13 @@ export async function getBudgetIncentivi(req: Request, res: Response) {
         const reformerRow = budgetIncentivi.evalVenditaCount(reformer.n, targets.reformer)
         const estivoRow = budgetIncentivi.evalVenditaCount(estivo.n, targets.estivo)
         const oreSettimanali = budgetIncentivi.oreSettimanaliDi(consulente)
-        const oreCalc = oreExtraVsSettimanali(oreRows, oreSettimanali, fromIso, toInclusive)
+        const oreCalc = oreExtraVsMese(oreRows, oreSettimanali, fromIso, toInclusive)
+        const meseChiuso = getTodayKey() > toInclusive
         const ore = budgetIncentivi.evalOreExtra({
           ...oreCalc,
           oreSettimanali,
           euroOra: targets.oreExtraEuroOra,
+          meseChiuso,
         })
         const premiTotale =
           referral.premioMaturato +

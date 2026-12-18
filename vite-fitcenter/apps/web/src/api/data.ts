@@ -127,6 +127,7 @@ export type BudgetIncentiviConsulente = {
     oreContratto?: number
     oreSettimanali?: number
     euroOra: number
+    meseChiuso?: boolean
     premioMaturato: number
   }
   premiTotale: number
