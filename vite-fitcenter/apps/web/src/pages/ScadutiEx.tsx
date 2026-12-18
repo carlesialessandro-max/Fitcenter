@@ -760,7 +760,6 @@ export function ScadutiEx() {
                             nomeContatto={`${r.cognome ?? ""} ${r.nomeProprio || r.nome}`.trim()}
                             tipo="cliente"
                             clienteId={r.clienteId}
-                            compact
                           />
                           <RegistraTelefonataButton
                             telefono={r.telefono}
