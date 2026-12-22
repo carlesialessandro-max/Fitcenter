@@ -154,9 +154,9 @@ function movimentoCountAsSale(row: Record<string, unknown>): boolean {
   return movimentoAmount(row) > 0
 }
 
-/** Fallback ID. Ombretta: 312,352,73 (dati in view sotto più nomi); totale mese con MAX per IDIscrizione. */
+/** Fallback ID. Carmen: 336 e 278 (anagrafica/view); Ombretta: 312,352,73. */
 const CONSULENTE_NOME_TO_ID: Record<string, string> = {
-  "carmen severino": process.env.CONSULENTE_ID_CARMEN ?? "336",
+  "carmen severino": process.env.CONSULENTE_ID_CARMEN ?? "336,278",
   "serena del prete": process.env.CONSULENTE_ID_SERENA ?? "348",
   "ombretta zenoni": process.env.CONSULENTE_ID_OMBRETTA ?? "312,352,73",
 }
@@ -498,18 +498,19 @@ function isAbbonamentoBambini(a: Abbonamento): boolean {
   )
 }
 
-/** Se consulente (nome) è passato, risolve ID venditore (da DB o fallback env). */
+/** Se consulente (nome) è passato, risolve ID venditore (env + anagrafica, uniti). */
 async function resolveConsultantId(consulente: string | undefined): Promise<string | undefined> {
   if (!consulente?.trim()) return undefined
   const nome = consulente.trim()
   const key = nome.toLowerCase()
-  // Preferisci mapping deterministico (env/fallback) per evitare fuzzy-match sulla view
-  // che può includere ID di altri venditori e gonfiare i totali.
   const fixed = CONSULENTE_NOME_TO_ID[key]
-  if (fixed) return fixed
-  const id = await gestionaleSql.getConsultantIdUtente(nome)
-  if (id) return id
-  return undefined
+  let fromDb: string | undefined
+  try {
+    fromDb = (await gestionaleSql.getConsultantIdUtente(nome)) ?? undefined
+  } catch {
+    fromDb = undefined
+  }
+  return gestionaleSql.mergeConsultantIdStrings([fixed, fromDb])
 }
 
 /** Solo admin e l'operatore con vedeTotaliCentro vedono i totali del centro. Gli altri restano sul proprio nominativo. */
@@ -558,7 +559,7 @@ function isPastCalendarMonth(anno: number, mese: number): boolean {
 }
 
 /** Versione cache dashboard/dettaglio. Al cambio, si serve subito la versione precedente e si ricalcola in sottofondo. */
-const DASHBOARD_CACHE_V = "budget-consulente-13"
+const DASHBOARD_CACHE_V = "budget-consulente-14"
 const DASHBOARD_CACHE_V_PREV = [] as const
 
 function dashboardCacheParams(consulente: string | undefined, v: string = DASHBOARD_CACHE_V) {
@@ -4667,11 +4668,16 @@ async function computeAndCacheDettaglioMese(args: {
                   const extraMese = gestionaleSql.crossExtraEuroForConsultant(crossElenco, id)
                   const venditeGiorno = Math.round((baseGiorno + extraGiorno) * 100) / 100
                   const venditeMese = Math.round((baseMese + extraMese) * 100) / 100
-                  const scostG = venditeGiorno - budgetGiornoCons
-                  const scostM = venditeMese - budgetProgressivoMeseCons
+                  const meseRaggiunto = budgetCons > 0 && venditeMese + 0.005 >= budgetCons
+                  const scostGRaw = venditeGiorno - budgetGiornoCons
+                  const scostG = meseRaggiunto ? Math.max(0, scostGRaw) : scostGRaw
+                  const scostM = venditeMese - (meseRaggiunto ? budgetCons : budgetProgressivoMeseCons)
                   const trendG = budgetGiornoCons > 0 ? Math.round((venditeGiorno / budgetGiornoCons) * 10000) / 100 : 0
-                  const trendM =
-                    budgetProgressivoMeseCons > 0 ? Math.round((venditeMese / budgetProgressivoMeseCons) * 10000) / 100 : 0
+                  const trendM = meseRaggiunto
+                    ? Math.round((venditeMese / budgetCons) * 10000) / 100
+                    : budgetProgressivoMeseCons > 0
+                      ? Math.round((venditeMese / budgetProgressivoMeseCons) * 10000) / 100
+                      : 0
                   return {
                     giorno: {
                       consulente: label,

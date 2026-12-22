@@ -695,7 +695,7 @@ async function getIdVenditoriAdulti(): Promise<number[]> {
     map.get("Carmen Severino") ?? map.get("carmen severino"),
     map.get("Serena Del Prete") ?? map.get("serena del prete"),
     map.get("Ombretta Zenoni") ?? map.get("ombretta zenoni"),
-    process.env.CONSULENTE_ID_CARMEN ?? "336",
+    process.env.CONSULENTE_ID_CARMEN ?? "336,278",
     process.env.CONSULENTE_ID_SERENA ?? "348",
     process.env.CONSULENTE_ID_OMBRETTA ?? "312,352,73",
   ])
@@ -841,7 +841,7 @@ export async function getConsultantIdUtenteMap(): Promise<Map<string, string>> {
  * Completa la mappa con fallback da env. Ombretta: 312,352,73 (dati sotto più nomi in view).
  */
 function applyConsultantFallback(result: Map<string, string>): Map<string, string> {
-  const carmen = process.env.CONSULENTE_ID_CARMEN ?? "336"
+  const carmen = process.env.CONSULENTE_ID_CARMEN ?? "336,278"
   const serena = process.env.CONSULENTE_ID_SERENA ?? "348"
   const ombretta = process.env.CONSULENTE_ID_OMBRETTA ?? "312,352,73"
   if (!result.has("Carmen Severino")) {

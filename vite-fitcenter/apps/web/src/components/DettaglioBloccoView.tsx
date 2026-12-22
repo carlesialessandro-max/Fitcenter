@@ -85,7 +85,7 @@ export function TabellaConsulenti({ rows }: { rows: DettaglioConsulente[] }) {
               <td className="px-4 py-2 text-right">{fmtEuroBudget(r.budget)}</td>
               <td className="px-4 py-2 text-right">{fmtEuroBudget(r.budgetProgressivo)}</td>
               <td className="px-4 py-2 text-right text-amber-400">{fmtEuro(r.consuntivo)}</td>
-              <td className={`px-4 py-2 text-right ${r.scostamento >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+              <td className={`px-4 py-2 text-right ${r.scostamento >= 0 || r.consuntivo + 0.005 >= r.budget ? "text-emerald-400" : "text-red-400"}`}>
                 {r.scostamento >= 0 ? "+" : ""}{fmtEuro(r.scostamento)}
               </td>
               <td className="px-4 py-2 text-right">{fmtPct(r.assenze)}</td>
