@@ -559,7 +559,7 @@ function isPastCalendarMonth(anno: number, mese: number): boolean {
 }
 
 /** Versione cache dashboard/dettaglio. Al cambio, si serve subito la versione precedente e si ricalcola in sottofondo. */
-const DASHBOARD_CACHE_V = "budget-consulente-14"
+const DASHBOARD_CACHE_V = "budget-consulente-15"
 const DASHBOARD_CACHE_V_PREV = [] as const
 
 function dashboardCacheParams(consulente: string | undefined, v: string = DASHBOARD_CACHE_V) {
@@ -4669,10 +4669,12 @@ async function computeAndCacheDettaglioMese(args: {
                   const venditeGiorno = Math.round((baseGiorno + extraGiorno) * 100) / 100
                   const venditeMese = Math.round((baseMese + extraMese) * 100) / 100
                   const meseRaggiunto = budgetCons > 0 && venditeMese + 0.005 >= budgetCons
-                  const scostGRaw = venditeGiorno - budgetGiornoCons
-                  const scostG = meseRaggiunto ? Math.max(0, scostGRaw) : scostGRaw
+                  // Mese già chiuso: niente budget giornaliero, tutto il consuntivo di oggi è surplus.
+                  const budgetGiornoEff = meseRaggiunto ? 0 : budgetGiornoCons
+                  const scostG = meseRaggiunto ? venditeGiorno : venditeGiorno - budgetGiornoCons
                   const scostM = venditeMese - (meseRaggiunto ? budgetCons : budgetProgressivoMeseCons)
-                  const trendG = budgetGiornoCons > 0 ? Math.round((venditeGiorno / budgetGiornoCons) * 10000) / 100 : 0
+                  const trendG =
+                    budgetGiornoEff > 0 ? Math.round((venditeGiorno / budgetGiornoEff) * 10000) / 100 : 0
                   const trendM = meseRaggiunto
                     ? Math.round((venditeMese / budgetCons) * 10000) / 100
                     : budgetProgressivoMeseCons > 0
@@ -4681,8 +4683,8 @@ async function computeAndCacheDettaglioMese(args: {
                   return {
                     giorno: {
                       consulente: label,
-                      budget: Math.round(budgetGiornoCons * 100) / 100,
-                      budgetProgressivo: Math.round(budgetGiornoCons * 100) / 100,
+                      budget: Math.round(budgetGiornoEff * 100) / 100,
+                      budgetProgressivo: Math.round(budgetGiornoEff * 100) / 100,
                       consuntivo: venditeGiorno,
                       scostamento: Math.round(scostG * 100) / 100,
                       assenze: 0,
