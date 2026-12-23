@@ -7592,7 +7592,21 @@ function isIncassoAgonismoProdotto(blob: string): boolean {
   return true
 }
 
-/** Orari «BAMBINI Gio/Sab», acquaticità, buoni nuoto: stesso centro Scuola nuoto. */
+/** Dettaglio voci del gruppo Bambini (listino: scuola nuoto, acquaticità, private, campus). */
+function incassiVoceBambiniLabel(blob: string): string {
+  if (/PACCHETTO PRIVATE BAMBINI|PRIVATE BAMBINI|PACCHETTO PRIVATE SPECIAL/.test(blob) && !/ADULTI/.test(blob)) {
+    return "LEZIONI PRIVATE"
+  }
+  if (/LEZIONI PRIVATE/.test(blob) && !/ADULTI/.test(blob)) return "LEZIONI PRIVATE"
+  if (/ACQUATICIT/.test(blob)) return "ACQUATICITÀ"
+  if (/CAMPUS/.test(blob) && !/ACCOMPAGNATORE/.test(blob)) return "CAMPUS SPORTIVI"
+  if (/SCUOLA NUOTO/.test(blob) && !/ADULTI/.test(blob)) return "SCUOLA NUOTO"
+  if (/(BUONO|BORSELLINO)/.test(blob) && /(SCUOLA NUOTO|CORSI DI NUOTO|\bNUOTO\b)/.test(blob)) return "SCUOLA NUOTO"
+  if (/\bBAMBINI\b/.test(blob)) return "SCUOLA NUOTO"
+  return "SCUOLA NUOTO"
+}
+
+/** Orari «BAMBINI Gio/Sab», acquaticità, buoni nuoto: stesso gruppo Bambini. */
 function isIncassoScuolaNuotoProdotto(blob: string): boolean {
   if (/NUOTO ADULTI|SCUOLA NUOTO ADULTI|AGONISMO MASTER|MASTER ADULTI/.test(blob)) return false
   if (isIncassoDanzaProdotto(blob)) return false
@@ -7680,8 +7694,7 @@ function incassiVoceLabel(row: Record<string, unknown>): string {
     return "DANZA"
   }
   if (isIncassoScuolaNuotoProdotto(blob)) {
-    if (/CAMPUS/.test(blob) && !/SCUOLA NUOTO|ACQUATICIT|\bBAMBINI\b/.test(blob)) return "CAMPUS SPORTIVI"
-    return "SCUOLA NUOTO"
+    return incassiVoceBambiniLabel(blob)
   }
   if (isIncassoAgonismoProdotto(blob)) return "AGONISMO"
   if (isIncassoVoceAccessoria(blob, "", incassiCausale(row)) || /QUOTE ANNUALI|QUOTA ANNUALE/.test(blob)) {
@@ -7696,7 +7709,7 @@ function incassiVoceLabel(row: Record<string, unknown>): string {
 
 /**
  * Gruppi per tipologia di abbonamento, non per età (CLIENTE/KIDS).
- * Scuola nuoto include acquaticità, orari BAMBINI Lun/Gio/Sab e buoni nuoto.
+ * Bambini = scuola nuoto, acquaticità, private bambini, campus, orari BAMBINI e buoni nuoto.
  */
 export function classifyIncassiSegment(row: Record<string, unknown>): Exclude<IncassiSegment, "all"> {
   if (isTicketingIncasso(row)) return "ticket"
